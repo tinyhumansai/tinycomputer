@@ -366,6 +366,25 @@ pub(crate) fn aim(number: u64, words: &str, field: bool, guard: bool) -> String 
     )
 }
 
+/// What a press at (`x`, `y`) of the page's window would reach now on the
+/// element marked `number`, which must still show `words`: read after the
+/// pointer moved there and before its button goes down. `{on: true}` when
+/// it is the element (or, with `field`, a field in it), else what covers
+/// it (`cover`) or the control inside it (`nested`).
+pub(crate) fn here(number: u64, words: &str, x: f64, y: f64, field: bool) -> String {
+    call(
+        "here",
+        &json!({
+            "number": number,
+            "words": words,
+            "longest": LONGEST,
+            "x": x,
+            "y": y,
+            "field": field,
+        }),
+    )
+}
+
 /// Whether the press an aim guarded went where it was aimed.
 pub(crate) fn pressed() -> String {
     call("pressed", &json!({}))

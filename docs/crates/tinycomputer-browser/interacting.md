@@ -90,7 +90,9 @@ goes:
   as many times as the page does: its line becomes the control, as
   `- StaticText "LOG IN"` becomes `- clickable "LOG IN" [ref=d1]`;
 - otherwise after the tree, under `- group "Controls inside web components"`,
-  which a cut to `max_chars` never drops: the tree before it is cut shorter.
+  and a frame's control under `- group "Controls inside frames"` after it,
+  so a host that treats what is inside a frame apart can tell them. A cut to
+  `max_chars` never drops either group: the tree before them is cut shorter.
   A compact snapshot, which drops most text lines, puts most controls here.
 
 `Snapshot::refs` lists them after agent-browser's. A page with nothing to
@@ -120,10 +122,17 @@ the control it holds, by tag, id, and class. Then:
 - `Click` presses there with raw mouse events, moved, pressed, released
   (`convert::press_at`, the press the surface uses on a point), so the page
   sees a person's trusted press with the button going down, never a
-  script's `click()`. A guard set with the aim stops any part of the press
-  whose path misses the element (something came over it, as a layer a hover
-  raises can), and the action is `NotActionable`; `Hover` moves the pointer
-  there;
+  script's `click()`. Once the pointer has moved there, and before its
+  button goes down, what a press there reaches is read again: anything but
+  the element (a frame beside it, a hover card the move raised) and nothing
+  more is sent, `NotActionable`. A guard set with the aim, in every window
+  of the page's own origin, stops any part of the press whose path misses
+  the element (something came over it, as a layer a hover raises can), and
+  a guarded press none of whose events reached the element went to another
+  site's frame over it: both are `NotActionable`. An element inside a frame
+  that is hidden or see-through shows nowhere, as one hidden itself does,
+  and one that a frame around it cuts off is scrolled into every window it
+  is drawn in first. `Hover` moves the pointer there;
 - `Type` and `Fill`, only on an element that takes text or holds something
   that does (checked before the focus moves), press it as a person clicks
   into a field, and go ahead only if the focus is in it two frames later

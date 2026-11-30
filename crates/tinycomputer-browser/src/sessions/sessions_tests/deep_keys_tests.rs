@@ -30,7 +30,7 @@ async fn text_is_typed_where_the_press_put_the_focus() {
         .unwrap();
     // Checked to take text, before the focus moves; aimed again, guarded;
     // pressed; the guard read; the caret put at the end.
-    assert_eq!(ops(&fake), ["find", "aim", "aim", "pressed", "end"]);
+    assert_eq!(ops(&fake), ["find", "aim", "aim", "here", "pressed", "end"]);
     let aims = options(&fake, "aim");
     assert_eq!(
         (&aims[0]["field"], &aims[0]["guard"]),
@@ -103,7 +103,10 @@ async fn a_fill_replaces_what_the_field_held() {
         value: value.to_owned(),
     };
     browser.perform(&id, fill("Airport")).await.unwrap();
-    assert_eq!(ops(&fake), ["find", "aim", "aim", "pressed", "select"]);
+    assert_eq!(
+        ops(&fake),
+        ["find", "aim", "aim", "here", "pressed", "select"]
+    );
     assert_eq!(
         fake.last("inserttext"),
         json!({"action": "inserttext", "text": "Airport"})
@@ -120,6 +123,7 @@ async fn keys_never_go_anywhere_the_action_does_not_point() {
     // The press left the focus on a field outside the element.
     let elsewhere = page(|op| match op {
         "aim" => json!({"x": 40.0, "y": 12.0, "field": true}),
+        "here" => json!({"on": true}),
         "end" | "select" | "focus" => json!({"inside": false, "on": "input"}),
         _ => json!({"gone": true}),
     });
@@ -180,6 +184,7 @@ async fn keys_never_go_anywhere_the_action_does_not_point() {
     // It holds one, but the press focused something in it that takes none.
     let no_text = page(|op| match op {
         "aim" => json!({"x": 40.0, "y": 12.0, "field": true}),
+        "here" => json!({"on": true}),
         "select" => json!({"inside": true, "on": "div", "takes": false}),
         _ => json!({"gone": true}),
     });
@@ -201,6 +206,7 @@ async fn keys_never_go_anywhere_the_action_does_not_point() {
     // Gone once pressed: no stale ref, since the press reached the page.
     let vanished = page(|op| match op {
         "aim" => json!({"x": 40.0, "y": 12.0, "field": true}),
+        "here" => json!({"on": true}),
         _ => json!({"gone": true}),
     });
     let (browser, id) = open(&vanished, "deep-vanished").await;

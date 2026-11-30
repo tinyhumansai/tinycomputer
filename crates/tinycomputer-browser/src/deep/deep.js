@@ -394,16 +394,18 @@
   };
 
   // Whether the last press went where it was aimed: the guard an aim set
-  // stops any part of a press that would reach something else.
+  // stops any part of a press that would reach something else, and says
+  // whether any of it reached the element (`reached`): a press that went
+  // to another site's frame drawn over it reaches no window it can watch.
   const pressed = () => {
     const guard = window[GUARD];
     if (!guard) return { missed: null };
     guard.remove();
-    return { missed: guard.missed };
+    return { missed: guard.missed, reached: guard.reached };
   };
 
   // One thing done with, or read from, the element marked `number`.
-  const act = async (what, { number, field, words: shows, guard, longest }) => {
+  const act = async (what, { number, field, words: shows, guard, longest, x: atX, y: atY }) => {
     const matches = [];
     const roots = [document];
     let searched = 0;
@@ -467,6 +469,53 @@
       views.push(at);
       if (at === window || !at.frameElement) break;
     }
+    // Whether every frame the element is drawn in is shown: a frame made
+    // see-through or hidden (opacity, visibility) still takes a press at
+    // its points, which `drawn` and `hidden`, reading the element's own
+    // document, never see.
+    const framesShown = () => {
+      for (let at = view; at && at !== window; at = at.parent) {
+        const frame = at.frameElement;
+        if (!frame || !frameShown(frame)) return false;
+      }
+      return true;
+    };
+    // Whether the element is past an edge of any window it is drawn in,
+    // from its own out to the page's: a frame around it, nested in
+    // another, can cut it off where its own window and the page's do not.
+    const outOfView = () => {
+      const whole = element.getBoundingClientRect();
+      let rect = { top: whole.top, left: whole.left, bottom: whole.bottom, right: whole.right };
+      for (let at = view; at; at = at.parent) {
+        if (rect.top < 0 || rect.left < 0 || rect.bottom > at.innerHeight || rect.right > at.innerWidth) {
+          return true;
+        }
+        if (at === window || !at.frameElement) break;
+        const box = contentBox(at.frameElement);
+        rect = {
+          top: rect.top + box.y,
+          left: rect.left + box.x,
+          bottom: rect.bottom + box.y,
+          right: rect.right + box.x,
+        };
+      }
+      return false;
+    };
+    // What a press at (`x`, `y`) of the page's window reaches now: the
+    // element, or something inside it that is no control of its own (for
+    // text, a field); else what is on top there (`cover`) or the control
+    // inside it (`nested`). Read after the pointer moved there and before
+    // its button goes down, as the move can bring something over it.
+    const landing = (x, y) => {
+      const hit = topAt(x, y);
+      if (!hit || !holds(hit)) return { cover: describe(hit) };
+      for (let at = hit; at && at !== element; at = up(at)) {
+        if (at.matches && at.matches(CONTROLS) && !(field && takesText(at))) {
+          return { nested: describe(at) };
+        }
+      }
+      return { on: true };
+    };
     const placeView = () => {
       offset.x = 0;
       offset.y = 0;
@@ -528,18 +577,39 @@
     const arm = () => {
       if (window[GUARD]) window[GUARD].remove();
       const TYPES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
-      const watch = { missed: null, remove: null };
+      const watch = { missed: null, reached: false, remove: null };
       const check = (event) => {
-        if (!event.isTrusted || event.composedPath().includes(element)) return;
+        if (!event.isTrusted) return;
+        if (event.composedPath().includes(element)) {
+          watch.reached = true;
+          return;
+        }
         if (!watch.missed) watch.missed = describe(event.composedPath()[0] || event.target);
         event.preventDefault();
         event.stopImmediatePropagation();
       };
+      // Every window of the page's own origin watches, not only the
+      // element's own and those around it: a frame beside it that comes
+      // over it is another window. Another site's frame cannot be watched;
+      // a press that went there reaches nothing here (`reached`).
+      const watched = [];
+      const gather = (at) => {
+        if (watched.length >= 64 || watched.includes(at)) return;
+        try {
+          if (!at.document) return;
+        } catch (error) {
+          return;
+        }
+        watched.push(at);
+        for (let index = 0; index < at.frames.length; index += 1) gather(at.frames[index]);
+      };
+      gather(window);
+      for (const at of views) if (!watched.includes(at)) watched.push(at);
       // A frame whose page went to another site meanwhile refuses its
       // window's listeners: each window is tried apart, the page's own
       // first, so nothing of the guard outlives it there.
       const each = (fn) => {
-        for (const at of [...views].reverse()) {
+        for (const at of watched) {
           for (const type of TYPES) {
             try {
               fn(at, type);
@@ -584,17 +654,8 @@
     };
     switch (what) {
       case 'aim': {
-        if (!drawn(element) || hidden(element)) return { unseen: true };
-        const whole = element.getBoundingClientRect();
-        const out = (rect, width, height) => rect.top < 0 || rect.left < 0
-          || rect.bottom > height || rect.right > width;
-        const page = {
-          top: whole.top + offset.y,
-          left: whole.left + offset.x,
-          bottom: whole.bottom + offset.y,
-          right: whole.right + offset.x,
-        };
-        if (out(whole, view.innerWidth, view.innerHeight) || out(page, innerWidth, innerHeight)) {
+        if (!drawn(element) || hidden(element) || !framesShown()) return { unseen: true };
+        if (outOfView()) {
           element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         }
         // What a scroll sets off (a sticky header, rows loading, a slide)
@@ -609,7 +670,7 @@
             .every((side) => Math.abs(before[side] - after[side]) <= 1);
         }
         if (!still) return { moving: true };
-        if (!drawn(element) || hidden(element)) return { unseen: true };
+        if (!drawn(element) || hidden(element) || !framesShown()) return { unseen: true };
         // Where its window is in the page's, now that it holds still: a
         // scroll moves a frame in the page.
         placeView();
@@ -672,7 +733,10 @@
       case 'text':
         return { text: element.innerText || squash(drawnText(element, 100000)) };
       case 'visible':
-        return { visible: drawn(element) && !hidden(element) };
+        return { visible: drawn(element) && !hidden(element) && framesShown() };
+      case 'here':
+        if (!drawn(element) || hidden(element) || !framesShown()) return { cover: 'nothing' };
+        return landing(atX, atY);
       default:
         return { gone: true };
     }

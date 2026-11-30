@@ -89,9 +89,9 @@ async fn a_click_presses_the_middle_of_the_element_with_the_pointer() {
     let outcome = browser.perform(&id, click("@d1")).await.unwrap();
     assert!(outcome.value.is_null());
     assert_eq!(outcome.page.url, "https://flights.test/");
-    // Aimed at the element still showing its words, guarded, pressed, and
-    // the guard read.
-    assert_eq!(ops(&fake), ["find", "aim", "pressed"]);
+    // Aimed at the element still showing its words, guarded, checked again
+    // once the pointer moved there, pressed, and the guard read.
+    assert_eq!(ops(&fake), ["find", "aim", "here", "pressed"]);
     let aimed = &options(&fake, "aim")[0];
     assert_eq!(aimed["words"], "LOG IN");
     assert_eq!(
