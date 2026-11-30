@@ -1,6 +1,6 @@
-//! Controls inside open shadow roots that the accessibility tree gives no
-//! ref: found after every snapshot, handed out as `d` refs, and acted on by
-//! position.
+//! Controls inside open shadow roots, or inside frames of the page's own
+//! origin, that the accessibility tree gives no ref: found after every
+//! snapshot, handed out as `d` refs, and acted on by position.
 //!
 //! Pages built from web components keep their controls inside shadow roots.
 //! Chrome's accessibility tree reaches into them, and agent-browser refs
@@ -14,16 +14,22 @@
 //! its log-in link as plain text and dropped its list of results entirely,
 //! and an agent had nothing to press.
 //!
+//! A frame of the page's own origin is the same: the tree reaches into it
+//! and refs its native controls, but agent-browser's look for pointers walks
+//! the top document alone. Live, a hotel shop drew its whole payment step as
+//! plain boxes in such a frame, and an agent had nothing to press.
+//!
 //! So every snapshot is followed by one look through the page's open shadow
-//! roots (`deep.js`, through the engine's `evaluate`) for the elements a
+//! roots and its own frames' documents (`deep.js`, through the engine's
+//! `evaluate`) for the elements a
 //! person can press or type into that the tree holds no ref for: a pointer
 //! of their own (not one inherited from a row around them), a click handler
 //! set as an attribute or property, a tab stop, or an editable region. Only
 //! what is drawn and not hidden from people counts, and of nested ones only
 //! the outermost, though a field inside a pressable row stays a field. At
 //! most [`MOST`] are kept, in the order the page draws them, each marked
-//! with a `data-tc-deep` attribute holding its number. A closed shadow root
-//! cannot be read and is passed over.
+//! with a `data-tc-deep` attribute holding its number. A closed shadow root,
+//! and another site's frame, cannot be read and are passed over.
 //!
 //! Each is handed out as a ref `d1`, `d2`, …, which agent-browser's `eN`
 //! cannot collide with, and placed in the snapshot's tree (`merge.rs`). A
@@ -105,6 +111,10 @@ pub(crate) struct Control {
     pub(crate) text: String,
     /// Where its words show among the page's text, when they show there.
     pub(crate) spot: Option<Spot>,
+    /// Whether it is inside a frame of the page's own origin: when no line
+    /// holds it, it is listed under a group of frames' controls of its own,
+    /// so a host that treats what is inside a frame apart can tell.
+    pub(crate) framed: bool,
 }
 
 /// Where a control's words show among the page's text, counted as the tree
@@ -406,11 +416,13 @@ fn read(result: &Value, next: u64) -> Option<(Vec<Control>, u64)> {
             .zip(index("of"))
             .filter(|(seen, of)| seen < of)
             .map(|(seen, of)| Spot { seen, of });
+        let framed = item.get("frame").and_then(Value::as_bool).unwrap_or(false);
         controls.push(Control {
             number,
             kind,
             text,
             spot,
+            framed,
         });
     }
     let after = controls

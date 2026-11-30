@@ -62,9 +62,16 @@ the page's light DOM only, so inside a component they come out as bare text,
 or, in a compact snapshot, not at all. Live, a booking page built this way
 showed its log-in link as plain text and dropped its list of results.
 
+The same holds for a frame of the page's own origin: agent-browser's tree
+reaches into it and refs its native controls, but its look for pointers walks
+the top document alone. Live, a hotel shop drew its whole payment step (Pay
+At Hotel, Pay Now, Book Now) as plain boxes in such a frame, and an agent
+had nothing to press.
+
 So `Browser::snapshot` follows agent-browser's snapshot with one look
-(`deep.js`) through the page's open shadow roots for what a person can press
-or type into that the tree has no ref for: a pointer of its own (not one
+(`deep.js`) through the page's open shadow roots, and through the documents
+of its frames of its own origin, for what a person can press or type into
+that the tree has no ref for: a pointer of its own (not one
 inherited from a row around it), an `onclick`, a tab stop, an editable
 region. Only what is drawn and not hidden from people counts, only the
 outermost of nested ones (a field inside a pressable row stays a field), and
@@ -88,7 +95,8 @@ goes:
 
 `Snapshot::refs` lists them after agent-browser's. A page with nothing to
 list comes out exactly as agent-browser gave it. A closed shadow root cannot
-be read and is passed over, as are frames; while a raw `frame` command has
+be read and is passed over, as is another site's frame (its document is not
+the page's to read: a payment provider's, a sandboxed one); while a raw `frame` command has
 agent-browser read a frame, there is no look at all, as the script sees only
 the top document. A number is never handed out twice in a session, not even
 one a look marked elements with before its reply was lost, and an element
@@ -101,7 +109,9 @@ which cannot resolve it. The element is found by its mark and must still
 show the words it was handed out with (gone, carried by two elements, or
 showing something else: `StaleRef`). It is brought into the window, and
 once it has held still for two frames (`NotActionable` if it will not), a
-point on it is chosen, through open shadow roots, where what a press reaches
+point on it is chosen, through open shadow roots and the page's own frames
+(the frame's place in the page added to the point, inside its border and
+padding), where what a press reaches
 is the element or something inside it that is no control of its own: a card
 holding its own "Info" button is pressed beside the button. When nothing on
 it can be reached, the action is `NotActionable`, naming what covers it, or

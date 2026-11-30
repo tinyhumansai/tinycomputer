@@ -21,7 +21,8 @@
 //!
 //! A control that shows no words, or whose place cannot be told for
 //! certain (a compact snapshot drops the text after its last ref), is
-//! listed after the tree in a group of its own. That group is the one place
+//! listed after the tree in a group of its own; one inside a frame of the
+//! page's own origin in a group of frames' controls after it. That group is the one place
 //! those controls show, so when the snapshot is cut to its size it is kept
 //! whole and the tree before it is cut shorter.
 
@@ -35,6 +36,11 @@ use super::Spot;
 
 /// The line the controls no line holds are listed under.
 const GROUP: &str = "- group \"Controls inside web components\"";
+
+/// The line the controls inside frames of the page's own origin that no line
+/// holds are listed under: apart, so a host that treats a frame's controls
+/// apart (no press it vouches for inside a frame) can tell them.
+const FRAME_GROUP: &str = "- group \"Controls inside frames\"";
 
 /// What agent-browser puts in place of a tree with nothing in it.
 const PLACEHOLDERS: &[&str] = &["(empty page)", "(no interactive elements)"];
@@ -173,14 +179,23 @@ fn merge(tree: &str, controls: &[Control]) -> (String, String) {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let group = if left.is_empty() {
-        String::new()
-    } else {
-        std::iter::once(GROUP.to_owned())
-            .chain(left.iter().map(|control| control.line(1)))
-            .collect::<Vec<_>>()
-            .join("\n")
+    let listed = |header: &str, framed: bool| {
+        let lines: Vec<String> = left
+            .iter()
+            .filter(|control| control.framed == framed)
+            .map(|control| control.line(1))
+            .collect();
+        if lines.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once(header.to_owned()).chain(lines).collect()
+        }
     };
+    let group = listed(GROUP, false)
+        .into_iter()
+        .chain(listed(FRAME_GROUP, true))
+        .collect::<Vec<_>>()
+        .join("\n");
     (body, group)
 }
 

@@ -1,7 +1,8 @@
-// Controls a page keeps inside open shadow roots, where the accessibility
-// tree gives them no ref: a plain `span` or `div` a component wires to a
-// click and draws with a pointer, or an editable region. See `mod.rs` for
-// why, and for the shapes of the replies.
+// Controls a page keeps inside open shadow roots, or inside frames of its
+// own origin, where the accessibility tree gives them no ref: a plain
+// `span` or `div` a component wires to a click and draws with a pointer, or
+// an editable region. See `mod.rs` for why, and for the shapes of the
+// replies.
 //
 // Called as `(op, options) => reply`. `find` looks for the controls under
 // `options.scope` (a CSS selector, or null for the whole page) and marks
@@ -26,14 +27,61 @@
   // tree drops those between the pieces of a row) and in lower case (it
   // shows text as drawn, `text-transform` and all).
   const keyOf = (text) => squash(text).replace(/\s+/g, '').toLowerCase();
+  // The document a frame of the page's own origin shows, where it has one:
+  // read as a shadow root is, since agent-browser looks for pointers in the
+  // top document alone. Another site's frame cannot be read, and is passed
+  // over.
+  const inner = (node) => {
+    if (!node || (node.localName !== 'iframe' && node.localName !== 'frame')) return null;
+    try {
+      const doc = node.contentDocument;
+      return doc && doc.documentElement ? doc : null;
+    } catch (error) {
+      return null;
+    }
+  };
+  // The frame element a document's root is drawn in, for a frame's own.
+  const frameOf = (node) => {
+    const parent = node.parentNode;
+    if (!parent || parent.nodeType !== Node.DOCUMENT_NODE || parent === document) return null;
+    try {
+      return (parent.defaultView && parent.defaultView.frameElement) || null;
+    } catch (error) {
+      return null;
+    }
+  };
   // Up the tree the page is drawn from: a slotted element to the slot that
-  // shows it, a shadow root's child to its host.
+  // shows it, a shadow root's child to its host, a frame's root to the
+  // frame.
   const up = (node) => node.assignedSlot || node.parentElement
-    || (node.parentNode && node.parentNode.host) || null;
+    || (node.parentNode && node.parentNode.host) || frameOf(node) || null;
+  // An element's style, read in its own window: a frame's element is laid
+  // out by the frame.
+  const styleOf = (element) => (element.ownerDocument.defaultView || window).getComputedStyle(element);
+  // Inside a shadow root, as an element of any window's realm is.
+  const shadowed = (element) => {
+    const root = element.getRootNode();
+    return root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && Boolean(root.host);
+  };
+  // A frame the page shows: drawn, not hidden from people, and of some
+  // size. A frame kept out of sight (an ad's, one preloaded) is not walked,
+  // as nothing in it could be pressed.
+  const frameShown = (frame) => {
+    const rect = frame.getBoundingClientRect();
+    return rect.width >= 2 && rect.height >= 2 && drawn(frame) && !hidden(frame);
+  };
+  // The document of a frame of the page's own that it shows (`inner`).
+  const shownInner = (node) => {
+    const framed = inner(node);
+    return framed && frameShown(node) ? framed : null;
+  };
   // The elements drawn inside `node`: an open shadow root's children in
-  // place of a host's own, and what a slot shows in place of the slot. A
-  // closed root cannot be read, and its host's own children are walked.
+  // place of a host's own, what a slot shows in place of the slot, and the
+  // document of a frame of the page's own origin that it shows. A closed
+  // root cannot be read, and its host's own children are walked.
   const kids = (node) => {
+    const framed = shownInner(node);
+    if (framed) return [framed.documentElement];
     if (node.shadowRoot) return node.shadowRoot.children;
     if (node.localName === 'slot') {
       const shown = node.assignedElements();
@@ -43,6 +91,8 @@
   };
   // The same, text included.
   const nodes = (node) => {
+    const framed = shownInner(node);
+    if (framed) return [framed.documentElement];
     if (node.shadowRoot) return node.shadowRoot.childNodes;
     if (node.localName === 'slot') {
       const shown = node.assignedNodes();
@@ -72,7 +122,7 @@
   // Left out of the tree altogether: hidden from people, or not drawn.
   const unshown = (element) => {
     if (veiled(element)) return true;
-    const style = getComputedStyle(element);
+    const style = styleOf(element);
     return style.display === 'none' || style.visibility === 'hidden';
   };
 
@@ -126,7 +176,7 @@
       } else if (node.nodeType === Node.TEXT_NODE) {
         said += node.data;
       } else if (node.nodeType === Node.ELEMENT_NODE && !SILENT.has(node.localName)) {
-        const display = node === element ? 'inline' : getComputedStyle(node).display;
+        const display = node === element ? 'inline' : styleOf(node).display;
         if (display === 'none') continue;
         const block = !['inline', 'contents'].includes(display);
         const children = nodes(node);
@@ -201,7 +251,7 @@
         top.children = [];
         if (node.nodeType === Node.TEXT_NODE) top.text = keyOf(node.data);
         else if (node.nodeType !== Node.ELEMENT_NODE || SILENT.has(node.localName) || unshown(node)) top.text = '';
-        else if (node !== base && inTree(node)) top.text = null;
+        else if (node !== base && inTree(node) && !inner(node)) top.text = null;
         else top.children = nodes(node);
       }
       if (top.at < top.children.length) {
@@ -247,7 +297,7 @@
   const find = ({ scope, next, keep, most, longest }) => {
     const pointers = new Map();
     const pointer = (element) => {
-      if (!pointers.has(element)) pointers.set(element, getComputedStyle(element).cursor === 'pointer');
+      if (!pointers.has(element)) pointers.set(element, styleOf(element).cursor === 'pointer');
       return pointers.get(element);
     };
     // How an element responds: `editable`, the outermost element of an
@@ -285,8 +335,13 @@
       const inside = outer || element === base;
       const children = kids(element);
       for (let index = children.length - 1; index >= 0; index -= 1) stack.push([children[index], inside]);
-      // Only what a shadow root holds: the tree reaches the rest itself.
-      if (!inside || !(element.getRootNode() instanceof ShadowRoot) || inTree(element)) continue;
+      // Only what a shadow root or a frame of the page's own holds: the
+      // tree reaches the rest itself.
+      const framed = element.ownerDocument !== document;
+      if (!inside || !(shadowed(element) || framed) || inTree(element)) continue;
+      // A frame's own root and body are its page, never a control in it.
+      if (framed && (element === element.ownerDocument.documentElement
+        || element === element.ownerDocument.body)) continue;
       // A label pressed for a field the tree has is that field.
       if (element.localName === 'label' && element.control && inTree(element.control)
         && !unshown(element.control)) continue;
@@ -329,7 +384,11 @@
     }
     const spots = places(base, shown, longest);
     const found = shown.map(({ element, kind, text, number }) => ({
-      n: number, kind, text, ...(spots.get(element) || {}),
+      n: number,
+      kind,
+      text,
+      ...(element.ownerDocument !== document ? { frame: true } : {}),
+      ...(spots.get(element) || {}),
     }));
     return { found, next };
   };
@@ -353,6 +412,8 @@
       for (const element of root.querySelectorAll('*')) {
         searched += 1;
         if (element.shadowRoot) roots.push(element.shadowRoot);
+        const framed = inner(element);
+        if (framed) roots.push(framed);
         if (element.getAttribute(MARK) === String(number)) matches.push(element);
       }
     }
@@ -366,15 +427,57 @@
       for (let at = node; at; at = up(at)) if (at === element) return true;
       return false;
     };
+    // The element on top at (`x`, `y`) of the page's window, inside open
+    // shadow roots and frames of the page's own origin.
     const topAt = (x, y) => {
+      let local = { x, y };
       let hit = document.elementFromPoint(x, y);
-      while (hit && hit.shadowRoot) {
-        const inner = hit.shadowRoot.elementFromPoint(x, y);
-        if (!inner || inner === hit) break;
-        hit = inner;
+      for (;;) {
+        while (hit && hit.shadowRoot) {
+          const deeper = hit.shadowRoot.elementFromPoint(local.x, local.y);
+          if (!deeper || deeper === hit) break;
+          hit = deeper;
+        }
+        const framed = inner(hit);
+        if (!framed) return hit;
+        const box = contentBox(hit);
+        local = { x: local.x - box.x, y: local.y - box.y };
+        const deeper = framed.elementFromPoint(local.x, local.y);
+        if (!deeper) return hit;
+        hit = deeper;
       }
-      return hit;
     };
+    // Where a frame's window starts in the window it is drawn in: its
+    // content box, inside its border and padding.
+    const contentBox = (frame) => {
+      const rect = frame.getBoundingClientRect();
+      const style = styleOf(frame);
+      return {
+        x: rect.left + frame.clientLeft + (parseFloat(style.paddingLeft) || 0),
+        y: rect.top + frame.clientTop + (parseFloat(style.paddingTop) || 0),
+      };
+    };
+    // The element's own window (a frame's, or the page's), where its
+    // window is drawn in the page's, and every window from its own out to
+    // the page's.
+    const view = element.ownerDocument.defaultView || window;
+    const views = [];
+    const offset = { x: 0, y: 0 };
+    for (let at = view; at; at = at.parent) {
+      views.push(at);
+      if (at === window || !at.frameElement) break;
+    }
+    const placeView = () => {
+      offset.x = 0;
+      offset.y = 0;
+      for (const at of views) {
+        if (at === window || !at.frameElement) break;
+        const box = contentBox(at.frameElement);
+        offset.x += box.x;
+        offset.y += box.y;
+      }
+    };
+    placeView();
     // Where a press on the element goes: the middle of the largest part the
     // window shows of it, else the first point of a grid over it where what
     // is on top is the element, or something in it that is no control of
@@ -382,12 +485,15 @@
     // is pressed beside the button, never on it.
     const SPOTS = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.5],
       [0.9, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
+    // The part of the element its own window shows and the page's window
+    // shows too, in the page's window: a frame's element is laid out in
+    // the frame, which may be cut off by the page.
     const aimAt = () => {
       const parts = [...element.getClientRects()].map((rect) => {
-        const left = Math.max(rect.left, 0);
-        const top = Math.max(rect.top, 0);
-        const right = Math.min(rect.right, innerWidth);
-        const bottom = Math.min(rect.bottom, innerHeight);
+        const left = Math.max(rect.left, 0, -offset.x) + offset.x;
+        const top = Math.max(rect.top, 0, -offset.y) + offset.y;
+        const right = Math.min(rect.right, view.innerWidth, innerWidth - offset.x) + offset.x;
+        const bottom = Math.min(rect.bottom, view.innerHeight, innerHeight - offset.y) + offset.y;
         return { left, top, right, bottom, area: Math.max(0, right - left) * Math.max(0, bottom - top) };
       }).filter((part) => part.area > 0).sort((one, other) => other.area - one.area);
       if (!parts.length) return { unseen: true };
@@ -415,8 +521,10 @@
     };
     // Stops any part of the coming press (a trusted pointer or mouse event,
     // or the click) whose path misses the element: something moved over
-    // it, or it moved, between the aim and the press. It goes once the
-    // press is read (`pressed`), or after 3 s.
+    // it, or it moved, between the aim and the press. Every window from the
+    // element's own out to the page's watches, since a press lands in one
+    // window alone. It goes once the press is read (`pressed`), or after
+    // 3 s.
     const arm = () => {
       if (window[GUARD]) window[GUARD].remove();
       const TYPES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
@@ -427,20 +535,42 @@
         event.preventDefault();
         event.stopImmediatePropagation();
       };
-      for (const type of TYPES) window.addEventListener(type, check, true);
+      // A frame whose page went to another site meanwhile refuses its
+      // window's listeners: each window is tried apart, the page's own
+      // first, so nothing of the guard outlives it there.
+      const each = (fn) => {
+        for (const at of [...views].reverse()) {
+          for (const type of TYPES) {
+            try {
+              fn(at, type);
+            } catch (error) {
+              // Another site's window now: it took no listener of ours.
+            }
+          }
+        }
+      };
       const timer = setTimeout(() => watch.remove(), 3000);
       watch.remove = () => {
-        clearTimeout(timer);
-        for (const type of TYPES) window.removeEventListener(type, check, true);
         if (window[GUARD] === watch) delete window[GUARD];
+        clearTimeout(timer);
+        each((at, type) => at.removeEventListener(type, check, true));
       };
       window[GUARD] = watch;
+      each((at, type) => at.addEventListener(type, check, true));
     };
-    // What holds the keyboard focus, inside open shadow roots.
+    // What holds the keyboard focus, inside open shadow roots and frames
+    // of the page's own origin.
     const focused = () => {
       let at = document.activeElement;
-      while (at && at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement;
-      return at === document.body || at === document.documentElement ? null : at;
+      for (;;) {
+        while (at && at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement;
+        const framed = inner(at);
+        if (!framed || !framed.activeElement) break;
+        at = framed.activeElement;
+      }
+      if (!at) return null;
+      const doc = at.ownerDocument;
+      return at === doc.body || at === doc.documentElement ? null : at;
     };
     const where = (at) => ({ inside: Boolean(at) && holds(at), on: at ? at.localName : 'nothing' });
     const TEXT_TYPES = ['text', 'search', 'email', 'tel', 'url', 'number', 'password'];
@@ -456,7 +586,15 @@
       case 'aim': {
         if (!drawn(element) || hidden(element)) return { unseen: true };
         const whole = element.getBoundingClientRect();
-        if (whole.top < 0 || whole.left < 0 || whole.bottom > innerHeight || whole.right > innerWidth) {
+        const out = (rect, width, height) => rect.top < 0 || rect.left < 0
+          || rect.bottom > height || rect.right > width;
+        const page = {
+          top: whole.top + offset.y,
+          left: whole.left + offset.x,
+          bottom: whole.bottom + offset.y,
+          right: whole.right + offset.x,
+        };
+        if (out(whole, view.innerWidth, view.innerHeight) || out(page, innerWidth, innerHeight)) {
           element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         }
         // What a scroll sets off (a sticky header, rows loading, a slide)
@@ -472,6 +610,9 @@
         }
         if (!still) return { moving: true };
         if (!drawn(element) || hidden(element)) return { unseen: true };
+        // Where its window is in the page's, now that it holds still: a
+        // scroll moves a frame in the page.
+        placeView();
         const spot = aimAt();
         if (spot.unseen || spot.nested || spot.cover !== undefined) return spot;
         // Whether it takes text, or holds something that does.
@@ -519,10 +660,10 @@
         } else {
           let region = at;
           while (up(region) && up(region).isContentEditable) region = up(region);
-          const range = document.createRange();
+          const range = at.ownerDocument.createRange();
           range.selectNodeContents(region);
           if (what === 'end') range.collapse(false);
-          const selection = getSelection();
+          const selection = (at.ownerDocument.defaultView || window).getSelection();
           selection.removeAllRanges();
           selection.addRange(range);
         }
