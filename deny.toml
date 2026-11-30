@@ -7,7 +7,15 @@ all-features = true
 [advisories]
 # Fail on any crate with a security advisory or an unmaintained warning.
 # Add an entry here only with a comment explaining the exposure and the plan.
-ignore = []
+ignore = [
+    # chrono is unmaintained (announced 2026-11) and has no maintained
+    # release to move to. No crate of this workspace uses it: it comes only
+    # through the vendored agent-browser engine (`vendor/agent-browser/cli`,
+    # `chrono = "0.4"`), for timestamps. The advisory names no vulnerability.
+    # Plan: drop this entry once agent-browser moves off chrono upstream and
+    # the gitlink is bumped here, as vendored code is never patched in place.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; only through vendored agent-browser, to be removed upstream" },
+]
 
 [licenses]
 # Licenses accepted for this crate and its dependencies. Keep GPL-3.0-only for
