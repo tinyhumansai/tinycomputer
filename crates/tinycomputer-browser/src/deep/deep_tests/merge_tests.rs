@@ -13,6 +13,7 @@ fn nth(number: u64, text: &str, seen: usize, of: usize) -> Control {
         kind: Kind::Clickable,
         text: text.to_owned(),
         spot: Some(Spot { seen, of }),
+        framed: false,
     }
 }
 
@@ -138,6 +139,7 @@ fn controls_no_line_shows_follow_the_tree_in_a_group() {
             kind: Kind::Editable,
             text: String::new(),
             spot: None,
+            framed: false,
         },
     ];
     let mut shot = snapshot(tree);
@@ -242,5 +244,32 @@ fn a_line_already_taken_is_never_taken_twice() {
             &[clickable(1, "Mini"), clickable(2, "Mini")]
         ),
         "- clickable \"Mini\" [ref=d1]\n- group \"Controls inside web components\"\n  - clickable \"Mini\" [ref=d2]"
+    );
+}
+
+#[test]
+fn a_frames_control_no_line_holds_goes_in_a_group_of_its_own() {
+    // A web component's control and a frame's that no line holds: each in
+    // its group, the component's first, so a host can tell the frame's.
+    let tree = "- Iframe [ref=e1]";
+    let framed = Control {
+        framed: true,
+        ..clickable(2, "Book Now")
+    };
+    let controls = [nth(1, "Mini", 0, 2), framed];
+    assert_eq!(
+        placed(tree, &controls),
+        "- Iframe [ref=e1]\n\
+         - group \"Controls inside web components\"\n  - clickable \"Mini\" [ref=d1]\n\
+         - group \"Controls inside frames\"\n  - clickable \"Book Now\" [ref=d2]"
+    );
+    // A frame's control alone: its group alone.
+    let alone = [Control {
+        framed: true,
+        ..clickable(3, "Pay At Hotel")
+    }];
+    assert_eq!(
+        placed(tree, &alone),
+        "- Iframe [ref=e1]\n- group \"Controls inside frames\"\n  - clickable \"Pay At Hotel\" [ref=d3]"
     );
 }

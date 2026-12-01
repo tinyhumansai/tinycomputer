@@ -92,7 +92,7 @@ impl Session {
         match action {
             Action::Click { .. } => {
                 let (x, y) = self.aim(number, &words, Aim::Press).await?;
-                self.press_at(x, y).await?;
+                self.press_checked(number, &words, (x, y), false).await?;
                 self.pressed(number).await?;
             }
             Action::Hover { .. } => {
@@ -207,11 +207,52 @@ impl Session {
         Ok((x, y))
     }
 
-    /// Presses the window at (`x`, `y`) as a person's pointer does.
-    async fn press_at(&mut self, x: f64, y: f64) -> Result<()> {
-        for command in convert::press_at(x, y) {
-            self.run(command).await?;
+    /// Presses deep control `number`, which must still show `words`, at
+    /// (`x`, `y`) of the page's window, as a person's pointer does: moved
+    /// there, then, only if a press there would still reach the element (for
+    /// text, `field`, a field in it), its button down and up. The move can
+    /// bring something over it, such as a frame beside it or a hover card,
+    /// and a frame beside it is a window the guard an aim set may not watch:
+    /// so nothing of the press is sent past the move when what is there now
+    /// is not the element, and the guard goes with it.
+    async fn press_checked(
+        &mut self,
+        number: u64,
+        words: &str,
+        (x, y): (f64, f64),
+        field: bool,
+    ) -> Result<()> {
+        let [moved, down, up] = convert::press_at(x, y);
+        self.run(moved).await?;
+        let here = self.probe(deep::here(number, words, x, y, field)).await?;
+        let reference = deep::reference(number);
+        let refused = match &here {
+            None => Some(stale(number)),
+            Some(found) if found.get("on") == Some(&Value::Bool(true)) => None,
+            Some(found) => {
+                let said = |key: &str| found.get(key).and_then(Value::as_str).map(named);
+                Some(Error::not_actionable(
+                    match (said("nested"), said("cover")) {
+                        (Some(control), _) => format!(
+                            "@{reference} showed another control (<{control}>) where it was aimed once the pointer moved there, so it was not pressed; take a fresh snapshot and retry"
+                        ),
+                        (None, cover) => format!(
+                            "<{}> came over @{reference} as the pointer moved there, so it was not pressed; take a fresh snapshot and retry",
+                            cover.unwrap_or_else(|| "an element".to_owned())
+                        ),
+                    },
+                ))
+            }
+        };
+        if let Some(error) = refused {
+            // The guard the aim armed goes, as no press follows.
+            let _ = self
+                .run(json!({"action": "evaluate", "script": deep::pressed()}))
+                .await;
+            return Err(error);
         }
+        self.run(down).await?;
+        self.run(up).await?;
         Ok(())
     }
 
@@ -226,15 +267,23 @@ impl Session {
         else {
             return Ok(());
         };
-        let missed = data
-            .get("result")
+        let result = data.get("result");
+        let missed = result
             .and_then(|result| result.get("missed"))
             .and_then(Value::as_str);
+        let reached = result.and_then(|result| result.get("reached"));
         match missed {
             Some(other) => Err(Error::not_actionable(format!(
                 "@{} moved, or <{}> came over it, as it was pressed, so the press was stopped; take a fresh snapshot and retry",
                 deep::reference(number),
                 named(other)
+            ))),
+            // A guarded press none of whose events reached the element went
+            // to a window the guard cannot watch: another site's frame drawn
+            // over it.
+            None if reached == Some(&Value::Bool(false)) => Err(Error::not_actionable(format!(
+                "the press on @{} reached no part of it: something of another site's came over it, so it may have taken the press instead; take a fresh snapshot before pressing again",
+                deep::reference(number)
             ))),
             None => Ok(()),
         }
@@ -260,7 +309,7 @@ impl Session {
         self.blur().await?;
         // Aimed again: letting go of the focus can close what it held open.
         let (x, y) = self.aim(number, words, Aim::Type).await?;
-        self.press_at(x, y).await?;
+        self.press_checked(number, words, (x, y), true).await?;
         self.pressed(number).await?;
         // The press reached the page: an element gone now went with it, which
         // is no ref to retry blindly.

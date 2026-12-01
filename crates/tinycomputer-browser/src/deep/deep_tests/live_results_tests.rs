@@ -184,11 +184,13 @@ async fn live_a_press_something_comes_over_on_its_way_is_stopped() {
         .await
         .unwrap();
     // The pointer's arrival raises a layer over "Prime", as a hover card
-    // can: the press would land on the layer.
+    // can: the press would land on the layer, so it is stopped once the
+    // pointer moved there, before its button goes down.
     let prime = ref_of(&shot, "clickable", "Prime");
     let stopped = on(&browser, &id, &prime, click).await.unwrap_err();
     assert!(
-        matches!(&stopped, Error::NotActionable { reason } if reason.contains("<div#layer> came over it")),
+        matches!(&stopped, Error::NotActionable { reason }
+            if reason.contains(&format!("<div#layer> came over @{prime} as the pointer moved there"))),
         "{stopped}"
     );
     assert_eq!(pressed(&browser, &id).await.len(), 0, "neither was pressed");

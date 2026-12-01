@@ -17,6 +17,7 @@ use crate::fake::Fake;
 mod artifacts_tests;
 mod deep_keys_tests;
 mod deep_page;
+mod deep_press_tests;
 mod deep_tests;
 mod focus_tests;
 mod identity_tests;

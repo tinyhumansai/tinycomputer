@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod live_frame_tests;
 mod live_results_tests;
 mod live_tests;
 mod merge_tests;
@@ -219,6 +220,7 @@ fn a_control_reads_as_a_line_of_the_tree() {
         kind: Kind::Clickable,
         text: "Say \"hi\"".to_owned(),
         spot: None,
+        framed: false,
     };
     assert_eq!(named.line(2), "    - clickable \"Say \\\"hi\\\"\" [ref=d4]");
     let nameless = Control {
@@ -226,6 +228,7 @@ fn a_control_reads_as_a_line_of_the_tree() {
         kind: Kind::Editable,
         text: String::new(),
         spot: None,
+        framed: false,
     };
     assert_eq!(nameless.line(0), "- editable [ref=d9]");
     let tab_stop = Control {
@@ -233,6 +236,7 @@ fn a_control_reads_as_a_line_of_the_tree() {
         kind: Kind::Focusable,
         text: "Ride options".to_owned(),
         spot: None,
+        framed: false,
     };
     assert_eq!(tab_stop.line(1), "  - focusable \"Ride options\" [ref=d10]");
 }
@@ -283,12 +287,14 @@ fn a_session_hands_out_what_its_latest_look_found_with_its_words() {
                 kind: Kind::Clickable,
                 text: "LOG IN".to_owned(),
                 spot: Some(Spot { seen: 0, of: 1 }),
+                framed: false,
             },
             Control {
                 number: 2,
                 kind: Kind::Editable,
                 text: String::new(),
                 spot: None,
+                framed: false,
             },
         ]
     );
@@ -421,4 +427,23 @@ fn a_look_reply_is_read_defensively() {
         .map(|n| json!({"n": n, "kind": "clickable", "text": format!("row {n}")}))
         .collect::<Vec<_>>();
     assert_eq!(minted.take(Some(&look(&json!(many), 51))).len(), 40);
+}
+
+#[test]
+fn a_look_says_which_controls_are_inside_a_frame() {
+    let mut minted = Minted::default();
+    let controls = minted.take(Some(&look(
+        &json!([
+            {"n": 1, "kind": "clickable", "text": "LOG IN"},
+            {"n": 2, "kind": "clickable", "text": "Book Now", "frame": true},
+            {"n": 3, "kind": "clickable", "text": "Pay Now", "frame": "yes"},
+        ]),
+        4,
+    )));
+    let framed: Vec<(u64, bool)> = controls
+        .iter()
+        .map(|control| (control.number, control.framed))
+        .collect();
+    // Only a plain `true` says so: anything else is no frame's.
+    assert_eq!(framed, vec![(1, false), (2, true), (3, false)]);
 }

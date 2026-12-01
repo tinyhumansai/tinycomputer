@@ -62,9 +62,16 @@ the page's light DOM only, so inside a component they come out as bare text,
 or, in a compact snapshot, not at all. Live, a booking page built this way
 showed its log-in link as plain text and dropped its list of results.
 
+The same holds for a frame of the page's own origin: agent-browser's tree
+reaches into it and refs its native controls, but its look for pointers walks
+the top document alone. Live, a hotel shop drew its whole payment step (Pay
+At Hotel, Pay Now, Book Now) as plain boxes in such a frame, and an agent
+had nothing to press.
+
 So `Browser::snapshot` follows agent-browser's snapshot with one look
-(`deep.js`) through the page's open shadow roots for what a person can press
-or type into that the tree has no ref for: a pointer of its own (not one
+(`deep.js`) through the page's open shadow roots, and through the documents
+of its frames of its own origin, for what a person can press or type into
+that the tree has no ref for: a pointer of its own (not one
 inherited from a row around it), an `onclick`, a tab stop, an editable
 region. Only what is drawn and not hidden from people counts, only the
 outermost of nested ones (a field inside a pressable row stays a field), and
@@ -83,12 +90,15 @@ goes:
   as many times as the page does: its line becomes the control, as
   `- StaticText "LOG IN"` becomes `- clickable "LOG IN" [ref=d1]`;
 - otherwise after the tree, under `- group "Controls inside web components"`,
-  which a cut to `max_chars` never drops: the tree before it is cut shorter.
+  and a frame's control under `- group "Controls inside frames"` after it,
+  so a host that treats what is inside a frame apart can tell them. A cut to
+  `max_chars` never drops either group: the tree before them is cut shorter.
   A compact snapshot, which drops most text lines, puts most controls here.
 
 `Snapshot::refs` lists them after agent-browser's. A page with nothing to
 list comes out exactly as agent-browser gave it. A closed shadow root cannot
-be read and is passed over, as are frames; while a raw `frame` command has
+be read and is passed over, as is another site's frame (its document is not
+the page's to read: a payment provider's, a sandboxed one); while a raw `frame` command has
 agent-browser read a frame, there is no look at all, as the script sees only
 the top document. A number is never handed out twice in a session, not even
 one a look marked elements with before its reply was lost, and an element
@@ -101,7 +111,9 @@ which cannot resolve it. The element is found by its mark and must still
 show the words it was handed out with (gone, carried by two elements, or
 showing something else: `StaleRef`). It is brought into the window, and
 once it has held still for two frames (`NotActionable` if it will not), a
-point on it is chosen, through open shadow roots, where what a press reaches
+point on it is chosen, through open shadow roots and the page's own frames
+(the frame's place in the page added to the point, inside its border and
+padding), where what a press reaches
 is the element or something inside it that is no control of its own: a card
 holding its own "Info" button is pressed beside the button. When nothing on
 it can be reached, the action is `NotActionable`, naming what covers it, or
@@ -110,10 +122,17 @@ the control it holds, by tag, id, and class. Then:
 - `Click` presses there with raw mouse events, moved, pressed, released
   (`convert::press_at`, the press the surface uses on a point), so the page
   sees a person's trusted press with the button going down, never a
-  script's `click()`. A guard set with the aim stops any part of the press
-  whose path misses the element (something came over it, as a layer a hover
-  raises can), and the action is `NotActionable`; `Hover` moves the pointer
-  there;
+  script's `click()`. Once the pointer has moved there, and before its
+  button goes down, what a press there reaches is read again: anything but
+  the element (a frame beside it, a hover card the move raised) and nothing
+  more is sent, `NotActionable`. A guard set with the aim, in every window
+  of the page's own origin, stops any part of the press whose path misses
+  the element (something came over it, as a layer a hover raises can), and
+  a guarded press none of whose events reached the element went to another
+  site's frame over it: both are `NotActionable`. An element inside a frame
+  that is hidden or see-through shows nowhere, as one hidden itself does,
+  and one that a frame around it cuts off is scrolled into every window it
+  is drawn in first. `Hover` moves the pointer there;
 - `Type` and `Fill`, only on an element that takes text or holds something
   that does (checked before the focus moves), press it as a person clicks
   into a field, and go ahead only if the focus is in it two frames later

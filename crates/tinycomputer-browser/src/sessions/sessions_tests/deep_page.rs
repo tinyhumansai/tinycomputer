@@ -77,12 +77,14 @@ pub(super) fn page(answer: impl Fn(&str) -> Value + Send + Sync + 'static) -> Fa
     })
 }
 
-/// The answers of a page whose deep elements show still at (40, 12), take
-/// the focus, take text, and take every press aimed at them.
+/// The answers of a page whose deep elements show still at (40, 12), are
+/// still what a press there reaches once the pointer moved, take the focus,
+/// take text, and take every press aimed at them.
 pub(super) fn shown(op: &str) -> Value {
     match op {
         "aim" => json!({"x": 40.0, "y": 12.0, "field": true}),
-        "pressed" => json!({"missed": null}),
+        "here" => json!({"on": true}),
+        "pressed" => json!({"missed": null, "reached": true}),
         "focus" | "end" | "select" => json!({"inside": true, "on": "div", "takes": true}),
         "text" => json!({"text": "LOG IN"}),
         "visible" => json!({"visible": true}),
