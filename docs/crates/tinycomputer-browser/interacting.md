@@ -149,7 +149,10 @@ point on it is chosen, through open shadow roots and the page's own frames
 (the frame's place in the page added to the point, inside its border and
 padding), where what a press reaches
 is the element or something inside it that is no control of its own: a card
-holding its own "Info" button is pressed beside the button. When nothing on
+holding its own "Info" button is pressed beside the button, and a row
+holding a box with a pointer of its own (a recent search's "×") beside the
+box, while a box that only inherits the element's pointer is part of it.
+When nothing on
 it can be reached, the action is `NotActionable`, naming what covers it, or
 the control it holds, by tag, id, and class. Then:
 

@@ -656,6 +656,17 @@
       }
       return false;
     };
+    // Whether `at`, inside the element, is a control of its own: one of
+    // `CONTROLS` (though, for text, a field is what a press is meant to
+    // reach), or a box with a pointer its parent does not show, as the "×"
+    // inside a recent search's row a framework wired, which agent-browser
+    // refs by its pointer. A box that only inherits the element's pointer
+    // is part of it.
+    const ownControl = (at) => {
+      if (at.matches && at.matches(CONTROLS)) return !(field && takesText(at));
+      const parent = up(at);
+      return styleOf(at).cursor === 'pointer' && !(parent && styleOf(parent).cursor === 'pointer');
+    };
     // What a press at (`x`, `y`) of the page's window reaches now: the
     // element, or something inside it that is no control of its own (for
     // text, a field); else what is on top there (`cover`) or the control
@@ -665,9 +676,7 @@
       const hit = topAt(x, y);
       if (!hit || !holds(hit)) return { cover: describe(hit) };
       for (let at = hit; at && at !== element; at = up(at)) {
-        if (at.matches && at.matches(CONTROLS) && !(field && takesText(at))) {
-          return { nested: describe(at) };
-        }
+        if (ownControl(at)) return { nested: describe(at) };
       }
       return { on: true };
     };
@@ -685,8 +694,9 @@
     // Where a press on the element goes: the middle of the largest part the
     // window shows of it, else the first point of a grid over it where what
     // is on top is the element, or something in it that is no control of
-    // its own (or, for text, a field). A card holding a button of its own
-    // is pressed beside the button, never on it.
+    // its own (or, for text, a field). A card holding a control of its own
+    // (a button, or a box with a pointer of its own, as a row's "×") is
+    // pressed beside it, never on it.
     const SPOTS = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.1, 0.5],
       [0.9, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];
     // The part of the element its own window shows and the page's window
@@ -715,7 +725,7 @@
           // A field is what a press for text is meant to reach.
           let inner = null;
           for (let at = hit; at && at !== element && !inner; at = up(at)) {
-            if (at.matches && at.matches(CONTROLS) && !(field && takesText(at))) inner = at;
+            if (ownControl(at)) inner = at;
           }
           if (!inner) return { x, y };
           if (!nested) nested = inner;

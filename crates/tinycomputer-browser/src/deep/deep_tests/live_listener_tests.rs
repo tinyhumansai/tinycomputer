@@ -63,7 +63,7 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   <div id="grid">Grid</div>
   <div id="dates"><span class="ptr">Wed, 2 Dec</span> - <span class="ptr">Thu, 3 Dec</span></div>
   <div id="room">Classic room <button id="select">Select</button></div>
-  <div id="recent">Indore, 2 Dec <span class="ptr" id="remove">×</span></div>
+  <div><div id="recent" style="display: inline-block">Indore <span class="ptr" id="remove" style="display: inline-block; padding: 0 30px">×</span> 2 Dec</div></div>
   <div id="panel">Our hotels are clean, our staff helpful, and every stay is
     checked by people who care about the small things: fresh towels, a quiet
     room, hot water in the morning, a fair price at check out, and a team you
@@ -167,8 +167,8 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   // Wired around controls agent-browser has, with no words of its own
   // beside them: the dates' pointers. A room and a recent search show words
   // of their own beside the button or the "×" they hold, so each is a
-  // control too, pressed beside it: a press on the button or the "×" goes
-  // no further.
+  // control too, pressed beside it, though the "×" sits in the recent
+  // search's middle: a press on the button or the "×" goes no further.
   react(byId('dates'), () => {});
   byId('room').l = { click: record('room') };
   byId('room').addEventListener('click', record('room'));
@@ -206,7 +206,7 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         ("Ratlam", "ratlam"),
         ("Mumbai, Maharashtra", "mumbai"),
         ("Classic room Select", "room"),
-        ("Indore, 2 Dec ×", "recent"),
+        ("Indore × 2 Dec", "recent"),
     ];
     for (words, _) in rows {
         let row = ref_of(&shot, "clickable", words);
@@ -233,7 +233,7 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         .find("- group \"Controls found by their click handlers\"")
         .map_or("", |at| &full.tree[at..]);
     for (words, _) in rows {
-        let holds = words.ends_with("Select") || words.ends_with('×');
+        let holds = words.ends_with("Select") || words.contains('×');
         assert_eq!(
             group.contains(&format!("\"{words}\"")),
             holds,
@@ -246,6 +246,16 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         );
     }
     no_control_gets_a_ref(&shot, rows.len());
+    // The recent search's "×" is what its middle shows, where a press is
+    // aimed first.
+    let middle = page_value(
+        &browser,
+        &id,
+        "(() => { const row = document.getElementById('recent'); row.scrollIntoView({ block: 'center' }); \
+         const box = row.getBoundingClientRect(); \
+         return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2).id; })()",
+    );
+    assert_eq!(middle.await, json!("remove"));
     // Each is pressed as a person's pointer presses it, reaching its own
     // handler, whichever framework wired it.
     for (words, what) in rows {
