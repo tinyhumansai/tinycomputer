@@ -384,29 +384,54 @@
     };
     // Whether a control a listener alone made wraps a part of the page
     // rather than being one control of it: a box over half its window; one
-    // around a control the tree or agent-browser's look for pointers has
-    // already and shows, inside its own open shadow roots and frames too
-    // (frameworks wire a date box around the dates a person presses; a
-    // hidden control replaces nothing, and what hides a whole part of the
-    // page, `display: none`, `hidden`, `inert` or `aria-hidden`, is passed
-    // over with all it holds, though never `visibility: hidden`, which a
-    // control inside may set back to visible); one around more
-    // elements than a control holds; or one showing more words than two
-    // controls' names. Frameworks wire whole panels and pages to a click (to
-    // close a menu, or stop a press going further), and none of them is a
-    // control a person would press.
+    // around more elements than a control holds; one showing more words
+    // than two controls' names; or one around controls the tree or
+    // agent-browser's look for pointers has already and shows, inside its
+    // own open shadow roots and frames too, unless it shows words of its own
+    // beside them (`OWN_WORDS` letters or digits) and they fill less than
+    // half of it. Frameworks wire whole panels and pages to a click (to
+    // close a menu, or stop a press going further), and a date box around
+    // the dates a person presses, and none of them is a control a person
+    // would press; but a recent search's row around the "×" that removes it
+    // is one, pressed beside the "×" as a card is beside its own button
+    // (`aimAt`). A hidden control replaces nothing: what hides a whole part
+    // of the page, `display: none`, `hidden`, `inert` or `aria-hidden`, is
+    // passed over with all it holds, though never `visibility: hidden`, which
+    // a control inside may set back to visible, and whose own words are not
+    // shown.
+    const OWN_WORDS = 3;
+    const shownText = (node) => {
+      let said = '';
+      for (const child of nodes(node)) if (child.nodeType === Node.TEXT_NODE) said += child.data;
+      return said;
+    };
+    const letters = (text) => (text.match(/[\p{L}\p{N}]/gu) || []).length;
     const wraps = (element) => {
       const view = element.ownerDocument.defaultView || window;
       const rect = element.getBoundingClientRect();
-      if (rect.width * rect.height > 0.5 * view.innerWidth * view.innerHeight) return true;
+      const area = rect.width * rect.height;
+      if (area > 0.5 * view.innerWidth * view.innerHeight) return true;
+      // The letters and digits it shows outside the controls it holds, and
+      // the area those controls fill.
+      let own = letters(shownText(element));
+      let filled = 0;
+      let holding = false;
       const inner = [...kids(element)];
       for (let counted = 0; inner.length; counted += 1) {
         if (counted >= HELD_MOST) return true;
         const at = inner.pop();
-        if (veiled(at) || styleOf(at).display === 'none') continue;
-        if (pressable(at) && drawn(at)) return true;
+        const style = styleOf(at);
+        if (veiled(at) || style.display === 'none') continue;
+        if (pressable(at) && drawn(at)) {
+          const box = at.getBoundingClientRect();
+          holding = true;
+          filled += box.width * box.height;
+          continue;
+        }
+        if (style.visibility === 'visible') own += letters(shownText(at));
         inner.push(...kids(at));
       }
+      if (holding && (own < OWN_WORDS || filled * 2 >= area)) return true;
       return squash(element.innerText).length > 2 * longest;
     };
     let base = document.documentElement;
@@ -437,12 +462,15 @@
       for (let index = children.length - 1; index >= 0; index -= 1) stack.push([children[index], inside]);
       // What a shadow root or a frame of the page's own holds, and in the
       // page's own document only what a framework's listener alone wires:
-      // the tree, and agent-browser's look for pointers, reach the rest.
+      // the tree, and agent-browser's look for pointers, reach the rest. Of
+      // the page's own, no more than twice what `most` can list: each past
+      // that would cost a look at what it holds (`wraps`) only to be left
+      // out below.
       const framed = element.ownerDocument !== document;
       const own = shadowed(element) || framed;
       if (!inside) continue;
       if (!own && (element === document.documentElement || element === document.body
-        || !listens(element))) continue;
+        || paged.size >= 2 * most || !listens(element))) continue;
       if (inTree(element)) continue;
       // A frame's own root and body are its page, never a control in it.
       if (framed && (element === element.ownerDocument.documentElement
@@ -454,7 +482,8 @@
       // by its pointer, handler, tab stop or editing is left to it.
       if (!own && engineSees(element)) continue;
       const seen = kindOf(element);
-      const kind = seen || (listens(element) ? 'clickable' : null);
+      // The page's own document's listener was read above, once.
+      const kind = seen || (!own || listens(element) ? 'clickable' : null);
       if (!kind || veiled(element) || !drawn(element)) continue;
       // The outermost of nested controls, though a field inside a pressable
       // row is a field of its own, and a control a listener alone made

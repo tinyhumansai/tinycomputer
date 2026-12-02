@@ -97,13 +97,16 @@ found, so a page of many wired rows never pushes those out. A control its handle
 the controls inside it (a list wired as a whole holds its rows), and is
 passed over where it wraps a part of the page: a box over half the window,
 one showing more than 200 characters (frameworks wire whole panels to a
-press, to close a menu or stop a press going further), or one around a
-control the tree or agent-browser's look for pointers has already and shows
-(a date box wired around the dates a person presses; a hidden one replaces
-nothing, and what hides a whole part of the page, `display: none`, `hidden`,
-`inert` or `aria-hidden`, is passed over with all it holds, though never
-`visibility: hidden`, which a control inside may set back to visible), or
-around over 300 elements. A listener added with
+press, to close a menu or stop a press going further), one around over 300
+elements, or one around controls the tree or agent-browser's look for
+pointers has already and shows, unless it shows words of its own beside them
+(three letters or digits) and they fill less than half of it. A date box
+wired around the dates a person presses is passed over; a recent search's
+row around the "×" that removes it stays a control, pressed beside the "×"
+as a card is beside its own button. A hidden control replaces nothing: what
+hides a whole part of the page, `display: none`, `hidden`, `inert` or
+`aria-hidden`, is passed over with all it holds, though never
+`visibility: hidden`, which a control inside may set back to visible. A listener added with
 `addEventListener` and no framework still cannot be seen. Each is marked
 `data-tc-deep="N"` and listed as ref `dN`, with the role `clickable`,
 `editable`, or `focusable`, named by its words: its rendered text, or for

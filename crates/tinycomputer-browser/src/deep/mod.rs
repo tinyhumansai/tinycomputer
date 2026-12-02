@@ -43,8 +43,10 @@
 //! a control its handler alone makes gives way to the controls inside it
 //! (a list wired as a whole holds its rows) and is passed over where it
 //! wraps a part of the page (over half the window, the words of more than
-//! two controls, or a control the tree or agent-browser's look for
-//! pointers has already and shows, as a date box wired around its dates). At
+//! two controls, or controls the tree or agent-browser's look for pointers
+//! has already and shows, as a date box wired around its dates, unless it
+//! shows words of its own beside them and they fill less than half of it,
+//! as a recent search's row around its "×"). At
 //! most [`MOST`] are kept, in the order the page draws them (the controls
 //! of the page's own document only in the room a component's and a
 //! frame's controls leave, so a page of many wired rows never pushes those

@@ -23,9 +23,11 @@ use super::live_tests::{click, compact, live_page, on, page_value, ref_of};
 /// Preact unwired, a row wired by `addEventListener` alone (nothing a page
 /// script can read), rows only a touch runs, a pointer row agent-browser
 /// refs itself, a long panel wired to stop a press going further, and boxes
-/// wired around controls agent-browser has (a date box around its pointer
-/// dates, a room around its button, a row around a button shown again
-/// inside a hidden part).
+/// wired around controls agent-browser has with no words of their own (a
+/// date box around its pointer dates, a row around a button shown again
+/// inside a hidden part). A room and a recent search, which show words of
+/// their own beside the button or the "×" they hold, are controls too,
+/// pressed beside it.
 #[cfg(feature = "agent-browser")]
 const SUGGESTIONS: &str = r#"<!doctype html>
 <html><head><style>
@@ -54,13 +56,14 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   <div id="ujjain">Ujjain</div>
   <div id="dewas">Dewas <button style="display: none">Go</button></div>
   <div id="ratlam">Ratlam <button style="visibility: hidden">Go</button></div>
-  <div id="sagar">Sagar <span style="visibility: hidden">closed <button style="visibility: visible">Book</button></span></div>
+  <div id="sagar"><span style="visibility: hidden">closed <button style="visibility: visible">Book</button></span></div>
   <ul class="ptr" id="cities"><li id="mumbai"><span>Mumbai,</span> <span>Maharashtra</span></li></ul>
   <x-pick id="host"></x-pick>
   <div id="hero" style="height: 80vh">Welcome</div>
   <div id="grid">Grid</div>
   <div id="dates"><span class="ptr">Wed, 2 Dec</span> - <span class="ptr">Thu, 3 Dec</span></div>
-  <div id="room">Classic room <button>Select</button></div>
+  <div id="room">Classic room <button id="select">Select</button></div>
+  <div id="recent">Indore, 2 Dec <span class="ptr" id="remove">×</span></div>
   <div id="panel">Our hotels are clean, our staff helpful, and every stay is
     checked by people who care about the small things: fresh towels, a quiet
     room, hot water in the morning, a fair price at check out, and a team you
@@ -128,7 +131,7 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   // Rows holding a hidden button, gone (`display: none`) or invisible
   // (`visibility: hidden`): the button replaces nothing. But a button shown
   // again (`visibility: visible`) inside a hidden part is the control, and
-  // the row around it only wraps it.
+  // the row around it, with no words of its own, only wraps it.
   byId('dewas').l = { click: record('dewas') };
   byId('dewas').addEventListener('click', record('dewas'));
   byId('ratlam').l = { click: record('ratlam') };
@@ -161,10 +164,22 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   byId('list').l = { click: () => {} };
   react(byId('app'), () => {});
   react(byId('panel'), (event) => event.stopPropagation());
-  // Wired around controls agent-browser has: the dates' pointers, and the
-  // room's button.
+  // Wired around controls agent-browser has, with no words of its own
+  // beside them: the dates' pointers. A room and a recent search show words
+  // of their own beside the button or the "×" they hold, so each is a
+  // control too, pressed beside it: a press on the button or the "×" goes
+  // no further.
   react(byId('dates'), () => {});
-  byId('room').l = { click: () => {} };
+  byId('room').l = { click: record('room') };
+  byId('room').addEventListener('click', record('room'));
+  byId('recent').l = { click: record('recent') };
+  byId('recent').addEventListener('click', record('recent'));
+  for (const id of ['select', 'remove']) {
+    byId(id).addEventListener('click', (event) => {
+      event.stopPropagation();
+      record(id)(event);
+    });
+  }
 </script>
 </body></html>"#;
 
@@ -190,6 +205,8 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         ("Dewas", "dewas"),
         ("Ratlam", "ratlam"),
         ("Mumbai, Maharashtra", "mumbai"),
+        ("Classic room Select", "room"),
+        ("Indore, 2 Dec ×", "recent"),
     ];
     for (words, _) in rows {
         let row = ref_of(&shot, "clickable", words);
@@ -197,7 +214,9 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
     }
     // A compact snapshot drops the rows' text lines, so they are listed in
     // the page's group after the tree; read in full, each goes on the line
-    // showing its words, and keeps its number.
+    // showing its words, and keeps its number. A row holding a control of
+    // its own (the room's button, the recent search's "×") shows its words
+    // over that control's line and its own, so it stays in the group.
     assert!(
         shot.tree
             .contains("- group \"Controls found by their click handlers\""),
@@ -209,14 +228,18 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         .await
         .unwrap();
     eprintln!("{}", full.tree);
-    assert!(
-        !full
-            .tree
-            .contains("- group \"Controls found by their click handlers\""),
-        "{}",
-        full.tree
-    );
+    let group = full
+        .tree
+        .find("- group \"Controls found by their click handlers\"")
+        .map_or("", |at| &full.tree[at..]);
     for (words, _) in rows {
+        let holds = words.ends_with("Select") || words.ends_with('×');
+        assert_eq!(
+            group.contains(&format!("\"{words}\"")),
+            holds,
+            "{words}: {}",
+            full.tree
+        );
         assert_eq!(
             ref_of(&full, "clickable", words),
             ref_of(&shot, "clickable", words)
@@ -237,11 +260,12 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
 /// In a snapshot of [`SUGGESTIONS`], what is no control gets no ref, and
 /// the `d` refs are the `controls` rows' alone: the page, the list and the
 /// pair wired as a whole, the long panel, the boxes around controls
-/// agent-browser has (the component around its button, and the row around
-/// a button shown again inside a hidden part, too), the boxes too big to be
-/// a control, the row Preact unwired, the row a listener alone wires, and
-/// the rows only a touch runs. The pointer row, the list of cities, and the
-/// component's and the shown-again buttons are agent-browser's own.
+/// agent-browser has with no words of their own (the component around its
+/// button, and the row around a button shown again inside a hidden part,
+/// too), the boxes too big to be a control, the row Preact unwired, the row
+/// a listener alone wires, and the rows only a touch runs. The pointer row,
+/// the list of cities, and the component's and the shown-again buttons are
+/// agent-browser's own.
 #[cfg(feature = "agent-browser")]
 fn no_control_gets_a_ref(shot: &Snapshot, controls: usize) {
     for words in [
@@ -267,7 +291,7 @@ fn no_control_gets_a_ref(shot: &Snapshot, controls: usize) {
     assert_eq!(deep.len(), controls, "{deep:?}");
     for name in &deep {
         assert!(
-            !name.contains("Our hotels") && *name != "Nearby" && !name.starts_with("Sagar"),
+            !name.contains("Our hotels") && *name != "Nearby" && *name != "Book",
             "{name}"
         );
     }
