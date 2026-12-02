@@ -8,22 +8,24 @@
 #[cfg(feature = "agent-browser")]
 use serde_json::{Value, json};
 #[cfg(feature = "agent-browser")]
-use tinycomputer_bus::browser::SnapshotRequest;
+use tinycomputer_bus::browser::{Snapshot, SnapshotRequest};
 
 #[cfg(feature = "agent-browser")]
 use super::live_tests::{click, compact, live_page, on, page_value, ref_of};
 
 /// A search box whose place suggestions are rows with no pointer, wired to
-/// a click the way each framework records it on the element: Preact's `l`
-/// (both forms of its keys), React's props, Vue's invokers, and Svelte's
-/// delegated handler. Every press is recorded in `window.calls`, with
-/// whether it was trusted. Beside them, what must not become a control:
-/// the page wired as a whole to a click (React, to close a menu), the list
-/// wired as a whole around its rows (Preact), a row Preact unwired, a row
-/// wired by `addEventListener` alone (nothing a page script can read), a
-/// pointer row agent-browser refs itself, a long panel wired to stop a
-/// press going further, and boxes wired around controls agent-browser has
-/// (a date box around its pointer dates, a room around its button).
+/// a click or a pointer button the way each framework records it on the
+/// element: Preact's `l` (both forms of its keys), React's props, Vue's
+/// invokers, and Svelte's delegated handler. Every press is recorded in
+/// `window.calls`, with whether it was trusted. Beside them, what must not
+/// become a control: the page wired as a whole to a click (React, to close
+/// a menu), the list wired as a whole around its rows (Preact), a row
+/// Preact unwired, a row wired by `addEventListener` alone (nothing a page
+/// script can read), rows only a touch runs, a pointer row agent-browser
+/// refs itself, a long panel wired to stop a press going further, and boxes
+/// wired around controls agent-browser has (a date box around its pointer
+/// dates, a room around its button, a row around a button shown again
+/// inside a hidden part).
 #[cfg(feature = "agent-browser")]
 const SUGGESTIONS: &str = r#"<!doctype html>
 <html><head><style>
@@ -47,8 +49,12 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   <div id="pair"><div id="goa">Goa</div><div id="pune">Pune</div></div>
   <div id="ooty">Ooty</div>
   <div id="kota">Kota</div>
+  <div id="rewa">Rewa</div>
+  <div id="bhopal">Bhopal</div>
   <div id="ujjain">Ujjain</div>
   <div id="dewas">Dewas <button style="display: none">Go</button></div>
+  <div id="ratlam">Ratlam <button style="visibility: hidden">Go</button></div>
+  <div id="sagar">Sagar <span style="visibility: hidden">closed <button style="visibility: visible">Book</button></span></div>
   <ul class="ptr" id="cities"><li id="mumbai"><span>Mumbai,</span> <span>Maharashtra</span></li></ul>
   <x-pick id="host"></x-pick>
   <div id="hero" style="height: 80vh">Welcome</div>
@@ -103,18 +109,31 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   byId('pune')._listeners = { clickfalse: record('pune') };
   byId('pune').addEventListener('click', record('pune'));
   byId('pair').l = { click: () => {} };
-  // Preact keeps a key's case where the element has no such handler
-  // property, as for a touch on a desktop.
-  byId('kota').l = { TouchStartfalse: () => {} };
-  byId('kota').addEventListener('click', record('kota'));
+  // A touch's handler alone, Preact's (its name's case kept, as a desktop's
+  // element has no touch property) and React's: a press sends the mouse's
+  // events, never a touch's, so neither row is a control.
+  byId('kota').l = { TouchStartfalse: record('kota') };
+  byId('kota').addEventListener('touchstart', record('kota'));
+  byId('rewa').__reactProps$x7k2 = { onTouchStart: record('rewa') };
+  byId('rewa').addEventListener('touchstart', record('rewa'));
+  // A pointer button going down: a press runs it.
+  const down = record('bhopal');
+  byId('bhopal').l = { pointerdown: down };
+  byId('bhopal').addEventListener('pointerdown', down);
   // Newer Vue keeps its invokers under a symbol named `_vei`.
   const vue = record('ujjain');
   vue.value = vue;
   byId('ujjain')[Symbol('_vei')] = { onClick: vue };
   byId('ujjain').addEventListener('click', vue);
-  // A row holding a hidden button: the button replaces nothing.
+  // Rows holding a hidden button, gone (`display: none`) or invisible
+  // (`visibility: hidden`): the button replaces nothing. But a button shown
+  // again (`visibility: visible`) inside a hidden part is the control, and
+  // the row around it only wraps it.
   byId('dewas').l = { click: record('dewas') };
   byId('dewas').addEventListener('click', record('dewas'));
+  byId('ratlam').l = { click: record('ratlam') };
+  byId('ratlam').addEventListener('click', record('ratlam'));
+  byId('sagar').l = { click: () => {} };
   // A row whose pointer its list draws: the list is agent-browser's, the
   // row React's, and its words' pieces only inherit the pointer.
   react(byId('mumbai'), record('mumbai'));
@@ -166,9 +185,10 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         ("Goa", "goa"),
         ("Pune", "pune"),
         ("Ooty", "ooty"),
-        ("Kota", "kota"),
+        ("Bhopal", "bhopal"),
         ("Ujjain", "ujjain"),
         ("Dewas", "dewas"),
+        ("Ratlam", "ratlam"),
         ("Mumbai, Maharashtra", "mumbai"),
     ];
     for (words, _) in rows {
@@ -202,48 +222,7 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
             ref_of(&shot, "clickable", words)
         );
     }
-    // What is no control gets no ref: the page, the list and the pair wired
-    // as a whole, the long panel, the boxes around controls agent-browser
-    // has (the component around its button too), the boxes too big to be a
-    // control, the row Preact unwired, and the row a listener alone wires.
-    // The pointer row, the list of cities and the component's button are
-    // agent-browser's own.
-    for words in [
-        "Rajwada, Indore",
-        "Bhawarkua, Indore",
-        "Welcome",
-        "Grid",
-        "Goa Pune",
-    ] {
-        assert!(
-            !shot.refs.iter().any(|element| element.name == words),
-            "{words}"
-        );
-    }
-    assert!(
-        !shot
-            .refs
-            .iter()
-            .any(|element| element.id.starts_with('d') && element.name.contains("Our hotels")),
-        "{:#?}",
-        shot.refs
-    );
-    assert_eq!(
-        shot.refs
-            .iter()
-            .filter(|element| element.id.starts_with('d'))
-            .count(),
-        rows.len(),
-        "{:#?}",
-        shot.refs
-    );
-    assert!(
-        !shot
-            .refs
-            .iter()
-            .any(|element| element.id.starts_with('d') && element.name == "Nearby")
-    );
-    assert!(ref_of(&shot, "button", "Pick").starts_with('e'));
+    no_control_gets_a_ref(&shot, rows.len());
     // Each is pressed as a person's pointer presses it, reaching its own
     // handler, whichever framework wired it.
     for (words, what) in rows {
@@ -253,6 +232,47 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         assert_eq!(last, json!({"what": what, "trusted": true}), "{words}");
     }
     browser.close_session(&id).await.unwrap();
+}
+
+/// In a snapshot of [`SUGGESTIONS`], what is no control gets no ref, and
+/// the `d` refs are the `controls` rows' alone: the page, the list and the
+/// pair wired as a whole, the long panel, the boxes around controls
+/// agent-browser has (the component around its button, and the row around
+/// a button shown again inside a hidden part, too), the boxes too big to be
+/// a control, the row Preact unwired, the row a listener alone wires, and
+/// the rows only a touch runs. The pointer row, the list of cities, and the
+/// component's and the shown-again buttons are agent-browser's own.
+#[cfg(feature = "agent-browser")]
+fn no_control_gets_a_ref(shot: &Snapshot, controls: usize) {
+    for words in [
+        "Rajwada, Indore",
+        "Bhawarkua, Indore",
+        "Welcome",
+        "Grid",
+        "Goa Pune",
+        "Kota",
+        "Rewa",
+    ] {
+        assert!(
+            !shot.refs.iter().any(|element| element.name == words),
+            "{words}"
+        );
+    }
+    let deep: Vec<&str> = shot
+        .refs
+        .iter()
+        .filter(|element| element.id.starts_with('d'))
+        .map(|element| element.name.as_str())
+        .collect();
+    assert_eq!(deep.len(), controls, "{deep:?}");
+    for name in &deep {
+        assert!(
+            !name.contains("Our hotels") && *name != "Nearby" && !name.starts_with("Sagar"),
+            "{name}"
+        );
+    }
+    assert!(ref_of(shot, "button", "Pick").starts_with('e'));
+    assert!(ref_of(shot, "button", "Book").starts_with('e'));
 }
 
 /// Many rows a framework wired, then two components: one whose control is a

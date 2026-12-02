@@ -300,20 +300,24 @@
   // `clickfalse` with the capture flag), Vue's invokers (`_vei`, a property
   // or, in newer Vue, a symbol of that name: `onClick`),
   // and the handlers Svelte and Solid delegate from the page's root
-  // (`__click`, `$$click`); Preact keeps a key's case where the element has
-  // no such handler property (`TouchStartfalse` on a desktop). Such an
+  // (`__click`, `$$click`), for the press a mouse makes: a click, or a
+  // mouse or pointer button going down or up (Preact's names in any case,
+  // as it keeps a name's case where the element has no property of it). A
+  // touch's handler does not count: a press here sends the mouse's events,
+  // never a touch's, so a control only a touch runs (a carousel wires its
+  // swipe that way) would be listed and never answer one. Such an
   // element may show no pointer, no role
   // and no tab stop: live, a hotel shop's place suggestions were plain
   // boxes whose click Preact added, and an agent had nothing to press. A
   // listener added with `addEventListener` alone leaves nothing a page
   // script can read, and is not seen.
-  const REACT_PRESS = /^on(Click|MouseDown|MouseUp|PointerDown|PointerUp|TouchStart|TouchEnd)(Capture)?$/;
-  const PREACT_PRESS = /^(click|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)(true|false)?$/i;
-  const VUE_PRESS = /^on(click|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)(once|capture|passive)*$/i;
+  const REACT_PRESS = /^on(Click|MouseDown|MouseUp|PointerDown|PointerUp)(Capture)?$/;
+  const PREACT_PRESS = /^(click|mousedown|mouseup|pointerdown|pointerup)(true|false)?$/i;
+  const VUE_PRESS = /^on(click|mousedown|mouseup|pointerdown|pointerup)(once|capture|passive)*$/i;
   // The most elements a control a listener alone made may hold: past them
   // it wraps a part of the page (`wraps`).
   const HELD_MOST = 300;
-  const DELEGATED = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']
+  const DELEGATED = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']
     .flatMap((type) => [`__${type}`, `$$${type}`]);
   const handles = (store, names) => {
     if (!store || typeof store !== 'object') return false;
@@ -383,7 +387,10 @@
     // around a control the tree or agent-browser's look for pointers has
     // already and shows, inside its own open shadow roots and frames too
     // (frameworks wire a date box around the dates a person presses; a
-    // hidden control replaces nothing); one around more
+    // hidden control replaces nothing, and what hides a whole part of the
+    // page, `display: none`, `hidden`, `inert` or `aria-hidden`, is passed
+    // over with all it holds, though never `visibility: hidden`, which a
+    // control inside may set back to visible); one around more
     // elements than a control holds; or one showing more words than two
     // controls' names. Frameworks wire whole panels and pages to a click (to
     // close a menu, or stop a press going further), and none of them is a
@@ -396,7 +403,7 @@
       for (let counted = 0; inner.length; counted += 1) {
         if (counted >= HELD_MOST) return true;
         const at = inner.pop();
-        if (unshown(at)) continue;
+        if (veiled(at) || styleOf(at).display === 'none') continue;
         if (pressable(at) && drawn(at)) return true;
         inner.push(...kids(at));
       }

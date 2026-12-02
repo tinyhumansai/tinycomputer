@@ -77,8 +77,10 @@ added by script cannot be read from the page, but each framework keeps a
 record of the handlers it wired on the element itself, and that can be:
 React's props (`__reactProps$…`, or `__reactEventHandlers$…` before React
 17), Preact's listeners (`l`), Vue's invokers (`_vei`, a property or, in newer Vue, a symbol of that name), and the handlers
-Svelte and Solid delegate from the root (`__click`, `$$click`), for a click,
-a mouse or pointer press, or a touch.
+Svelte and Solid delegate from the root (`__click`, `$$click`), for a click
+or a mouse or pointer button going down or up. A touch's handler does not
+count: a press sends the mouse's events, never a touch's, so a control only
+a touch runs (a carousel's swipe) would be listed and never answer one.
 
 So `Browser::snapshot` follows agent-browser's snapshot with one look
 (`deep.js`) through the page's open shadow roots, and through the documents
@@ -98,7 +100,10 @@ one showing more than 200 characters (frameworks wire whole panels to a
 press, to close a menu or stop a press going further), or one around a
 control the tree or agent-browser's look for pointers has already and shows
 (a date box wired around the dates a person presses; a hidden one replaces
-nothing), or around over 300 elements. A listener added with
+nothing, and what hides a whole part of the page, `display: none`, `hidden`,
+`inert` or `aria-hidden`, is passed over with all it holds, though never
+`visibility: hidden`, which a control inside may set back to visible), or
+around over 300 elements. A listener added with
 `addEventListener` and no framework still cannot be seen. Each is marked
 `data-tc-deep="N"` and listed as ref `dN`, with the role `clickable`,
 `editable`, or `focusable`, named by its words: its rendered text, or for
