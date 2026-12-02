@@ -76,7 +76,7 @@ agent typed the place and waited on a list it could not press. A listener
 added by script cannot be read from the page, but each framework keeps a
 record of the handlers it wired on the element itself, and that can be:
 React's props (`__reactProps$…`, or `__reactEventHandlers$…` before React
-17), Preact's listeners (`l`), Vue's invokers (`_vei`), and the handlers
+17), Preact's listeners (`l`), Vue's invokers (`_vei`, a property or, in newer Vue, a symbol of that name), and the handlers
 Svelte and Solid delegate from the root (`__click`, `$$click`), for a click,
 a mouse or pointer press, or a touch.
 
@@ -89,15 +89,16 @@ a tab stop, an editable region; and through the page's own document for
 what a framework's press handler alone makes a control of. Only what is
 drawn and not hidden from people counts, only the outermost of nested ones
 (a field inside a pressable row stays a field), and at most 40, in the
-order the page draws them; the controls a handler alone makes take only the
-room the others leave, so a page of many wired rows never pushes out a
-component's or a frame's. A control its handler alone makes gives way to
+order the page draws them; the controls of the page's own document take
+only the room a component's and a frame's controls leave, however each was
+found, so a page of many wired rows never pushes those out. A control its handler alone makes gives way to
 the controls inside it (a list wired as a whole holds its rows), and is
 passed over where it wraps a part of the page: a box over half the window,
 one showing more than 200 characters (frameworks wire whole panels to a
 press, to close a menu or stop a press going further), or one around a
-control the tree or agent-browser's look for pointers has already (a date
-box wired around the dates a person presses), or around over 300 elements. A listener added with
+control the tree or agent-browser's look for pointers has already and shows
+(a date box wired around the dates a person presses; a hidden one replaces
+nothing), or around over 300 elements. A listener added with
 `addEventListener` and no framework still cannot be seen. Each is marked
 `data-tc-deep="N"` and listed as ref `dN`, with the role `clickable`,
 `editable`, or `focusable`, named by its words: its rendered text, or for

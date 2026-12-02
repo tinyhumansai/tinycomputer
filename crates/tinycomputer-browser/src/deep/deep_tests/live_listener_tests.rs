@@ -47,6 +47,8 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   <div id="pair"><div id="goa">Goa</div><div id="pune">Pune</div></div>
   <div id="ooty">Ooty</div>
   <div id="kota">Kota</div>
+  <div id="ujjain">Ujjain</div>
+  <div id="dewas">Dewas <button style="display: none">Go</button></div>
   <ul class="ptr" id="cities"><li id="mumbai"><span>Mumbai,</span> <span>Maharashtra</span></li></ul>
   <x-pick id="host"></x-pick>
   <div id="hero" style="height: 80vh">Welcome</div>
@@ -105,6 +107,14 @@ const SUGGESTIONS: &str = r#"<!doctype html>
   // property, as for a touch on a desktop.
   byId('kota').l = { TouchStartfalse: () => {} };
   byId('kota').addEventListener('click', record('kota'));
+  // Newer Vue keeps its invokers under a symbol named `_vei`.
+  const vue = record('ujjain');
+  vue.value = vue;
+  byId('ujjain')[Symbol('_vei')] = { onClick: vue };
+  byId('ujjain').addEventListener('click', vue);
+  // A row holding a hidden button: the button replaces nothing.
+  byId('dewas').l = { click: record('dewas') };
+  byId('dewas').addEventListener('click', record('dewas'));
   // A row whose pointer its list draws: the list is agent-browser's, the
   // row React's, and its words' pieces only inherit the pointer.
   react(byId('mumbai'), record('mumbai'));
@@ -157,6 +167,8 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
         ("Pune", "pune"),
         ("Ooty", "ooty"),
         ("Kota", "kota"),
+        ("Ujjain", "ujjain"),
+        ("Dewas", "dewas"),
         ("Mumbai, Maharashtra", "mumbai"),
     ];
     for (words, _) in rows {
@@ -243,15 +255,17 @@ async fn live_rows_a_framework_wired_to_a_press_get_refs_and_presses() {
     browser.close_session(&id).await.unwrap();
 }
 
-/// Many rows a framework wired, then a component whose control is a plain
-/// pointer `span` in its shadow root: the rows take only the room the
-/// component's control leaves, so it is listed whatever comes before it.
+/// Many rows a framework wired, then two components: one whose control is a
+/// plain pointer `span` in its shadow root, and one whose control Svelte
+/// wired alone. The rows take only the room the components' controls leave,
+/// so both are listed whatever comes before them, however each was found.
 #[cfg(feature = "agent-browser")]
 const CROWD: &str = r#"<!doctype html>
 <html><head><style>body { margin: 0; font: 12px sans-serif; } .row { padding: 1px; }</style></head>
 <body>
 <div id="rows"></div>
 <x-login></x-login>
+<x-join></x-join>
 <script>
   for (let index = 1; index <= 45; index += 1) {
     const row = document.createElement('div');
@@ -266,12 +280,19 @@ const CROWD: &str = r#"<!doctype html>
       this.attachShadow({ mode: 'open' }).innerHTML = '<span style="cursor: pointer">Log in</span>';
     }
   });
+  customElements.define('x-join', class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' }).innerHTML = '<span>Sign up</span>';
+      this.shadowRoot.querySelector('span').__click = () => {};
+    }
+  });
 </script>
 </body></html>"#;
 
 #[cfg(feature = "agent-browser")]
 #[tokio::test]
-async fn live_wired_rows_never_crowd_out_a_components_control() {
+async fn live_wired_rows_never_crowd_out_a_components_controls() {
     let Some((browser, id)) = live_page(CROWD).await else {
         return;
     };
@@ -283,10 +304,11 @@ async fn live_wired_rows_never_crowd_out_a_components_control() {
         .map(|element| element.name.as_str())
         .collect();
     assert!(ref_of(&shot, "clickable", "Log in").starts_with('d'));
+    assert!(ref_of(&shot, "clickable", "Sign up").starts_with('d'));
     assert_eq!(deep.len(), 40, "{deep:?}");
     assert_eq!(
         deep.iter().filter(|name| name.starts_with("Row ")).count(),
-        39
+        38
     );
     browser.close_session(&id).await.unwrap();
 }

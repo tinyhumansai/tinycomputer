@@ -297,7 +297,8 @@
   // framework's own record on the element keeps it: React's props
   // (`__reactProps$…`, `__reactEventHandlers$…` before React 17), Preact's
   // listeners (`l`, `_listeners` where names are kept: `click`, or
-  // `clickfalse` with the capture flag), Vue's invokers (`_vei`: `onClick`),
+  // `clickfalse` with the capture flag), Vue's invokers (`_vei`, a property
+  // or, in newer Vue, a symbol of that name: `onClick`),
   // and the handlers Svelte and Solid delegate from the page's root
   // (`__click`, `$$click`); Preact keeps a key's case where the element has
   // no such handler property (`TouchStartfalse` on a desktop). Such an
@@ -325,6 +326,9 @@
     try {
       if (handles(element.l, PREACT_PRESS) || handles(element._listeners, PREACT_PRESS)
         || handles(element._vei, VUE_PRESS)) return true;
+      for (const key of Object.getOwnPropertySymbols(element)) {
+        if (key.description === '_vei' && handles(element[key], VUE_PRESS)) return true;
+      }
       for (const name of DELEGATED) if (element[name]) return true;
       for (const key of Object.keys(element)) {
         if (!key.startsWith('__reactProps$') && !key.startsWith('__reactEventHandlers$')) continue;
@@ -377,8 +381,9 @@
     // Whether a control a listener alone made wraps a part of the page
     // rather than being one control of it: a box over half its window; one
     // around a control the tree or agent-browser's look for pointers has
-    // already, inside its own open shadow roots and frames too (frameworks
-    // wire a date box around the dates a person presses); one around more
+    // already and shows, inside its own open shadow roots and frames too
+    // (frameworks wire a date box around the dates a person presses; a
+    // hidden control replaces nothing); one around more
     // elements than a control holds; or one showing more words than two
     // controls' names. Frameworks wire whole panels and pages to a click (to
     // close a menu, or stop a press going further), and none of them is a
@@ -391,7 +396,8 @@
       for (let counted = 0; inner.length; counted += 1) {
         if (counted >= HELD_MOST) return true;
         const at = inner.pop();
-        if (pressable(at)) return true;
+        if (unshown(at)) continue;
+        if (pressable(at) && drawn(at)) return true;
         inner.push(...kids(at));
       }
       return squash(element.innerText).length > 2 * longest;
@@ -407,8 +413,10 @@
     if (!base) return { found: [], next };
     const picks = [];
     const picked = new Set();
-    // The picks a listener alone made controls of (`listens`).
+    // The picks a listener alone made controls of (`listens`), and those in
+    // the page's own document (all of them listeners').
     const heard = new Set();
+    const paged = new Set();
     // Every element still marked: a mark not handed out again comes off.
     const marked = [];
     const stack = [[document.documentElement, false]];
@@ -454,6 +462,7 @@
       picks.push({ element, kind });
       picked.add(element);
       if (!seen) heard.add(element);
+      if (!own) paged.add(element);
     }
     // A control a listener alone made that holds another control is the
     // box around them (a list wired as a whole, a card around its rows):
@@ -462,13 +471,12 @@
     for (const { element } of picks) {
       for (let at = up(element); at; at = up(at)) if (heard.has(at)) holders.add(at);
     }
-    // A control a listener alone made takes only the room the others leave
-    // of `most`: a page of many wired rows never pushes out a component's or
-    // a frame's controls, which were listed before such rows were.
-    let room = picks.filter(({ element }) => !heard.has(element)).length;
-    room = most - room;
-    const chosen = picks.filter(({ element }) => !holders.has(element)
-      && (!heard.has(element) || room-- > 0));
+    // A control of the page's own document takes only the room a
+    // component's and a frame's controls leave of `most`, however each was
+    // found: a page of many wired rows never pushes those out.
+    const unheld = picks.filter(({ element }) => !holders.has(element));
+    let room = most - unheld.filter(({ element }) => !paged.has(element)).length;
+    const chosen = unheld.filter(({ element }) => !paged.has(element) || room-- > 0);
     // A control keeps the number the last snapshot handed it while it
     // still shows the words it was handed out with: a node a page re-drew
     // in place to show something else gets the next number, never handed

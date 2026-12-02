@@ -44,10 +44,11 @@
 //! (a list wired as a whole holds its rows) and is passed over where it
 //! wraps a part of the page (over half the window, the words of more than
 //! two controls, or a control the tree or agent-browser's look for
-//! pointers has already, as a date box wired around its dates). At
+//! pointers has already and shows, as a date box wired around its dates). At
 //! most [`MOST`] are kept, in the order the page draws them (the controls
-//! a handler alone makes only in the room the others leave, so a page of
-//! many wired rows never pushes out a component's or a frame's), each marked
+//! of the page's own document only in the room a component's and a
+//! frame's controls leave, so a page of many wired rows never pushes those
+//! out), each marked
 //! with a `data-tc-deep` attribute holding its number. A closed shadow root,
 //! another site's frame, and a listener added with `addEventListener` and
 //! no framework cannot be read and are passed over.
