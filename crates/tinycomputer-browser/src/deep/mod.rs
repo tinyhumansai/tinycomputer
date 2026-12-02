@@ -1,6 +1,7 @@
-//! Controls inside open shadow roots, or inside frames of the page's own
-//! origin, that the accessibility tree gives no ref: found after every
-//! snapshot, handed out as `d` refs, and acted on by position.
+//! Controls inside open shadow roots, inside frames of the page's own
+//! origin, or wired by a framework's listener alone, that the
+//! accessibility tree gives no ref: found after every snapshot, handed out
+//! as `d` refs, and acted on by position.
 //!
 //! Pages built from web components keep their controls inside shadow roots.
 //! Chrome's accessibility tree reaches into them, and agent-browser refs
@@ -19,17 +20,37 @@
 //! the top document alone. Live, a hotel shop drew its whole payment step as
 //! plain boxes in such a frame, and an agent had nothing to press.
 //!
+//! And in the page's own document, a control may show none of what that
+//! look goes by: a framework wires a plain box to a press with a listener
+//! of its own, and draws no pointer over it. Live, a hotel shop's place
+//! suggestions were such boxes (Preact's), the tree showed their words as
+//! text, and an agent typed the place and waited on a list it could not
+//! press. A listener added by script cannot be read from the page, but
+//! each framework keeps a record of the handlers it wired on the element
+//! itself, and that can: React's props, Preact's listeners, Vue's
+//! invokers, and the handlers Svelte and Solid delegate from the root.
+//!
 //! So every snapshot is followed by one look through the page's open shadow
 //! roots and its own frames' documents (`deep.js`, through the engine's
 //! `evaluate`) for the elements a
 //! person can press or type into that the tree holds no ref for: a pointer
 //! of their own (not one inherited from a row around them), a click handler
-//! set as an attribute or property, a tab stop, or an editable region. Only
+//! set as an attribute or property, a framework's press handler, a tab
+//! stop, or an editable region; and through the page's own document for
+//! the elements a framework's press handler alone makes controls of. Only
 //! what is drawn and not hidden from people counts, and of nested ones only
-//! the outermost, though a field inside a pressable row stays a field. At
-//! most [`MOST`] are kept, in the order the page draws them, each marked
+//! the outermost, though a field inside a pressable row stays a field, and
+//! a control its handler alone makes gives way to the controls inside it
+//! (a list wired as a whole holds its rows) and is passed over where it
+//! wraps a part of the page (over half the window, the words of more than
+//! two controls, or a control the tree or agent-browser's look for
+//! pointers has already, as a date box wired around its dates). At
+//! most [`MOST`] are kept, in the order the page draws them (the controls
+//! a handler alone makes only in the room the others leave, so a page of
+//! many wired rows never pushes out a component's or a frame's), each marked
 //! with a `data-tc-deep` attribute holding its number. A closed shadow root,
-//! and another site's frame, cannot be read and are passed over.
+//! another site's frame, and a listener added with `addEventListener` and
+//! no framework cannot be read and are passed over.
 //!
 //! Each is handed out as a ref `d1`, `d2`, …, which agent-browser's `eN`
 //! cannot collide with, and placed in the snapshot's tree (`merge.rs`). A
@@ -111,10 +132,23 @@ pub(crate) struct Control {
     pub(crate) text: String,
     /// Where its words show among the page's text, when they show there.
     pub(crate) spot: Option<Spot>,
-    /// Whether it is inside a frame of the page's own origin: when no line
-    /// holds it, it is listed under a group of frames' controls of its own,
-    /// so a host that treats what is inside a frame apart can tell.
-    pub(crate) framed: bool,
+    /// Where the page keeps it: when no line holds it, it is listed under
+    /// the group of its home.
+    pub(crate) home: Home,
+}
+
+/// Where a deep control is kept, which names the group it is listed under
+/// when no line of the tree holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Home {
+    /// Inside an open shadow root.
+    Component,
+    /// In the page's own document, found by the listener its framework
+    /// wired to it alone.
+    Page,
+    /// Inside a frame of the page's own origin: listed apart, so a host
+    /// that treats what is inside a frame apart can tell.
+    Frame,
 }
 
 /// Where a control's words show among the page's text, counted as the tree
@@ -435,13 +469,20 @@ fn read(result: &Value, next: u64) -> Option<(Vec<Control>, u64)> {
             .zip(index("of"))
             .filter(|(seen, of)| seen < of)
             .map(|(seen, of)| Spot { seen, of });
-        let framed = item.get("frame").and_then(Value::as_bool).unwrap_or(false);
+        let flag = |key: &str| item.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let home = if flag("frame") {
+            Home::Frame
+        } else if flag("page") {
+            Home::Page
+        } else {
+            Home::Component
+        };
         controls.push(Control {
             number,
             kind,
             text,
             spot,
-            framed,
+            home,
         });
     }
     let after = controls

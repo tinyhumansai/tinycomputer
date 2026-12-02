@@ -293,6 +293,53 @@
     return spots;
   };
 
+  // A press the page's framework wired to the element itself, as the
+  // framework's own record on the element keeps it: React's props
+  // (`__reactProps$…`, `__reactEventHandlers$…` before React 17), Preact's
+  // listeners (`l`, `_listeners` where names are kept: `click`, or
+  // `clickfalse` with the capture flag), Vue's invokers (`_vei`: `onClick`),
+  // and the handlers Svelte and Solid delegate from the page's root
+  // (`__click`, `$$click`); Preact keeps a key's case where the element has
+  // no such handler property (`TouchStartfalse` on a desktop). Such an
+  // element may show no pointer, no role
+  // and no tab stop: live, a hotel shop's place suggestions were plain
+  // boxes whose click Preact added, and an agent had nothing to press. A
+  // listener added with `addEventListener` alone leaves nothing a page
+  // script can read, and is not seen.
+  const REACT_PRESS = /^on(Click|MouseDown|MouseUp|PointerDown|PointerUp|TouchStart|TouchEnd)(Capture)?$/;
+  const PREACT_PRESS = /^(click|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)(true|false)?$/i;
+  const VUE_PRESS = /^on(click|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)(once|capture|passive)*$/i;
+  // The most elements a control a listener alone made may hold: past them
+  // it wraps a part of the page (`wraps`).
+  const HELD_MOST = 300;
+  const DELEGATED = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend']
+    .flatMap((type) => [`__${type}`, `$$${type}`]);
+  const handles = (store, names) => {
+    if (!store || typeof store !== 'object') return false;
+    for (const name of Object.keys(store)) {
+      if (names.test(name) && store[name]) return true;
+    }
+    return false;
+  };
+  const listens = (element) => {
+    try {
+      if (handles(element.l, PREACT_PRESS) || handles(element._listeners, PREACT_PRESS)
+        || handles(element._vei, VUE_PRESS)) return true;
+      for (const name of DELEGATED) if (element[name]) return true;
+      for (const key of Object.keys(element)) {
+        if (!key.startsWith('__reactProps$') && !key.startsWith('__reactEventHandlers$')) continue;
+        const props = element[key];
+        if (props && typeof props === 'object') {
+          for (const name of Object.keys(props)) {
+            if (REACT_PRESS.test(name) && typeof props[name] === 'function') return true;
+          }
+        }
+      }
+    } catch (error) {
+      return false;
+    }
+    return false;
+  };
   // Marks and lists the controls, in the order the page draws them.
   const find = ({ scope, next, keep, most, longest }) => {
     const pointers = new Map();
@@ -303,8 +350,8 @@
     // How an element responds: `editable`, the outermost element of an
     // editable region; `clickable`, a click handler of its own, or a
     // pointer its parent does not show (a pointer inherited from a row is
-    // the row's); `focusable`, a tab stop. Null for none of these: a click
-    // listener added by script, with no pointer, cannot be seen from here.
+    // the row's); `focusable`, a tab stop. Null for none of these: a
+    // listener a framework wired with none of them is told by `listens`.
     const kindOf = (element) => {
       const parent = up(element);
       if (element.isContentEditable) return parent && parent.isContentEditable ? null : 'editable';
@@ -312,6 +359,42 @@
       if (pointer(element) && !(parent && pointer(parent))) return 'clickable';
       if (element.hasAttribute('tabindex') && element.tabIndex >= 0) return 'focusable';
       return null;
+    };
+    // Whether agent-browser's look for pointers refs `element` in the page's
+    // own document: as `kindOf` reads it, and any tab stop that is not -1.
+    const engineSees = (element) => Boolean(kindOf(element))
+      || (element.hasAttribute('tabindex') && element.getAttribute('tabindex') !== '-1');
+    // A control the tree or that look has: a field, a button or a link, a
+    // control's role, a summary, a handler, a tab stop, editing, or a
+    // pointer its parent does not show.
+    const pressable = (element) => {
+      const tag = element.localName;
+      if (['button', 'select', 'textarea', 'summary'].includes(tag)) return true;
+      if (tag === 'a' && element.hasAttribute('href')) return true;
+      if (tag === 'input') return element.type !== 'hidden';
+      return INTERACTIVE.has(role(element)) || engineSees(element) || element.isContentEditable;
+    };
+    // Whether a control a listener alone made wraps a part of the page
+    // rather than being one control of it: a box over half its window; one
+    // around a control the tree or agent-browser's look for pointers has
+    // already, inside its own open shadow roots and frames too (frameworks
+    // wire a date box around the dates a person presses); one around more
+    // elements than a control holds; or one showing more words than two
+    // controls' names. Frameworks wire whole panels and pages to a click (to
+    // close a menu, or stop a press going further), and none of them is a
+    // control a person would press.
+    const wraps = (element) => {
+      const view = element.ownerDocument.defaultView || window;
+      const rect = element.getBoundingClientRect();
+      if (rect.width * rect.height > 0.5 * view.innerWidth * view.innerHeight) return true;
+      const inner = [...kids(element)];
+      for (let counted = 0; inner.length; counted += 1) {
+        if (counted >= HELD_MOST) return true;
+        const at = inner.pop();
+        if (pressable(at)) return true;
+        inner.push(...kids(at));
+      }
+      return squash(element.innerText).length > 2 * longest;
     };
     let base = document.documentElement;
     if (scope) {
@@ -324,6 +407,8 @@
     if (!base) return { found: [], next };
     const picks = [];
     const picked = new Set();
+    // The picks a listener alone made controls of (`listens`).
+    const heard = new Set();
     // Every element still marked: a mark not handed out again comes off.
     const marked = [];
     const stack = [[document.documentElement, false]];
@@ -335,37 +420,62 @@
       const inside = outer || element === base;
       const children = kids(element);
       for (let index = children.length - 1; index >= 0; index -= 1) stack.push([children[index], inside]);
-      // Only what a shadow root or a frame of the page's own holds: the
-      // tree reaches the rest itself.
+      // What a shadow root or a frame of the page's own holds, and in the
+      // page's own document only what a framework's listener alone wires:
+      // the tree, and agent-browser's look for pointers, reach the rest.
       const framed = element.ownerDocument !== document;
-      if (!inside || !(shadowed(element) || framed) || inTree(element)) continue;
+      const own = shadowed(element) || framed;
+      if (!inside) continue;
+      if (!own && (element === document.documentElement || element === document.body
+        || !listens(element))) continue;
+      if (inTree(element)) continue;
       // A frame's own root and body are its page, never a control in it.
       if (framed && (element === element.ownerDocument.documentElement
         || element === element.ownerDocument.body)) continue;
       // A label pressed for a field the tree has is that field.
       if (element.localName === 'label' && element.control && inTree(element.control)
         && !unshown(element.control)) continue;
-      const kind = kindOf(element);
+      // In the page's own document, an element agent-browser already finds
+      // by its pointer, handler, tab stop or editing is left to it.
+      if (!own && engineSees(element)) continue;
+      const seen = kindOf(element);
+      const kind = seen || (listens(element) ? 'clickable' : null);
       if (!kind || veiled(element) || !drawn(element)) continue;
       // The outermost of nested controls, though a field inside a pressable
-      // row is a field of its own; nothing inside a control the tree has,
-      // or hidden from people.
+      // row is a field of its own, and a control a listener alone made
+      // gives way to the ones inside it (below); nothing inside a control
+      // the tree has, or hidden from people.
       let kept = true;
       for (let at = up(element); at && kept; at = up(at)) {
         kept = !veiled(at) && !at.matches(PRESSED_WITH)
-          && !(picked.has(at) && (kind !== 'editable' || at.isContentEditable));
+          && !(picked.has(at) && !heard.has(at) && (kind !== 'editable' || at.isContentEditable));
       }
-      if (!kept) continue;
+      if (!kept || (!seen && wraps(element))) continue;
       picks.push({ element, kind });
       picked.add(element);
+      if (!seen) heard.add(element);
     }
+    // A control a listener alone made that holds another control is the
+    // box around them (a list wired as a whole, a card around its rows):
+    // the ones inside are what a person presses.
+    const holders = new Set();
+    for (const { element } of picks) {
+      for (let at = up(element); at; at = up(at)) if (heard.has(at)) holders.add(at);
+    }
+    // A control a listener alone made takes only the room the others leave
+    // of `most`: a page of many wired rows never pushes out a component's or
+    // a frame's controls, which were listed before such rows were.
+    let room = picks.filter(({ element }) => !heard.has(element)).length;
+    room = most - room;
+    const chosen = picks.filter(({ element }) => !holders.has(element)
+      && (!heard.has(element) || room-- > 0));
     // A control keeps the number the last snapshot handed it while it
     // still shows the words it was handed out with: a node a page re-drew
     // in place to show something else gets the next number, never handed
     // out before, as does any control new to the page.
     const held = new Map(keep.map(({ n, text }) => [n, text]));
     const used = new Set();
-    const shown = picks.slice(0, most).map(({ element, kind }) => {
+    const shown = chosen.slice(0, most).map(({ element, kind }) => {
       const text = words(element, longest);
       let number = Number(element.getAttribute(MARK));
       if (held.get(number) !== text || used.has(number)) {
@@ -388,6 +498,7 @@
       kind,
       text,
       ...(element.ownerDocument !== document ? { frame: true } : {}),
+      ...(element.ownerDocument === document && !shadowed(element) ? { page: true } : {}),
       ...(spots.get(element) || {}),
     }));
     return { found, next };

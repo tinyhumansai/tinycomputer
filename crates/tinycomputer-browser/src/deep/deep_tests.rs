@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod live_frame_tests;
+mod live_listener_tests;
 mod live_results_tests;
 mod live_tests;
 mod merge_tests;
@@ -14,7 +15,7 @@ use tinycomputer_bus::browser::{Action, Target};
 use tinycomputer_bus::browser::{ScrollDirection, WaitState};
 
 use super::{
-    Control, Kind, Minted, Spot, act, aim, aimed_at, number, pressed, supports, unsupported,
+    Control, Home, Kind, Minted, Spot, act, aim, aimed_at, number, pressed, supports, unsupported,
 };
 use crate::error::Error;
 
@@ -220,7 +221,7 @@ fn a_control_reads_as_a_line_of_the_tree() {
         kind: Kind::Clickable,
         text: "Say \"hi\"".to_owned(),
         spot: None,
-        framed: false,
+        home: Home::Component,
     };
     assert_eq!(named.line(2), "    - clickable \"Say \\\"hi\\\"\" [ref=d4]");
     let nameless = Control {
@@ -228,7 +229,7 @@ fn a_control_reads_as_a_line_of_the_tree() {
         kind: Kind::Editable,
         text: String::new(),
         spot: None,
-        framed: false,
+        home: Home::Component,
     };
     assert_eq!(nameless.line(0), "- editable [ref=d9]");
     let tab_stop = Control {
@@ -236,7 +237,7 @@ fn a_control_reads_as_a_line_of_the_tree() {
         kind: Kind::Focusable,
         text: "Ride options".to_owned(),
         spot: None,
-        framed: false,
+        home: Home::Component,
     };
     assert_eq!(tab_stop.line(1), "  - focusable \"Ride options\" [ref=d10]");
 }
@@ -287,14 +288,14 @@ fn a_session_hands_out_what_its_latest_look_found_with_its_words() {
                 kind: Kind::Clickable,
                 text: "LOG IN".to_owned(),
                 spot: Some(Spot { seen: 0, of: 1 }),
-                framed: false,
+                home: Home::Component,
             },
             Control {
                 number: 2,
                 kind: Kind::Editable,
                 text: String::new(),
                 spot: None,
-                framed: false,
+                home: Home::Component,
             },
         ]
     );
@@ -430,20 +431,34 @@ fn a_look_reply_is_read_defensively() {
 }
 
 #[test]
-fn a_look_says_which_controls_are_inside_a_frame() {
+fn a_look_says_where_each_control_is_kept() {
     let mut minted = Minted::default();
     let controls = minted.take(Some(&look(
         &json!([
             {"n": 1, "kind": "clickable", "text": "LOG IN"},
             {"n": 2, "kind": "clickable", "text": "Book Now", "frame": true},
             {"n": 3, "kind": "clickable", "text": "Pay Now", "frame": "yes"},
+            {"n": 4, "kind": "clickable", "text": "Indore", "page": true},
+            {"n": 5, "kind": "clickable", "text": "Goa", "page": 1},
+            {"n": 6, "kind": "clickable", "text": "Pay At Hotel", "frame": true, "page": true},
         ]),
-        4,
+        7,
     )));
-    let framed: Vec<(u64, bool)> = controls
+    let homes: Vec<(u64, Home)> = controls
         .iter()
-        .map(|control| (control.number, control.framed))
+        .map(|control| (control.number, control.home))
         .collect();
-    // Only a plain `true` says so: anything else is no frame's.
-    assert_eq!(framed, vec![(1, false), (2, true), (3, false)]);
+    // Only a plain `true` says so, and a frame's control is a frame's
+    // whatever else is said: anything else is a component's.
+    assert_eq!(
+        homes,
+        vec![
+            (1, Home::Component),
+            (2, Home::Frame),
+            (3, Home::Component),
+            (4, Home::Page),
+            (5, Home::Component),
+            (6, Home::Frame),
+        ]
+    );
 }
