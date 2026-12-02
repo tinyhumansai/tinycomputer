@@ -21,18 +21,20 @@
 //!
 //! A control that shows no words, or whose place cannot be told for
 //! certain (a compact snapshot drops the text after its last ref), is
-//! listed after the tree in a group of its own; one inside a frame of the
-//! page's own origin in a group of frames' controls after it. That group is the one place
-//! those controls show, so when the snapshot is cut to its size it is kept
-//! whole and the tree before it is cut shorter.
+//! listed after the tree in a group of its own: one inside a component's
+//! root in the components' group, one a framework's listener alone made a
+//! control of in the page's group after it, one inside a frame of the
+//! page's own origin in the frames' group last. Those groups are the one
+//! place those controls show, so when the snapshot is cut to its size they
+//! are kept whole and the tree before them is cut shorter.
 
 use std::collections::HashMap;
 
 use tinycomputer_bus::browser::{ElementRef, Snapshot};
 
-use super::Control;
 #[cfg(doc)]
 use super::Spot;
+use super::{Control, Home};
 
 /// The line the controls no line holds are listed under.
 const GROUP: &str = "- group \"Controls inside web components\"";
@@ -41,6 +43,10 @@ const GROUP: &str = "- group \"Controls inside web components\"";
 /// holds are listed under: apart, so a host that treats a frame's controls
 /// apart (no press it vouches for inside a frame) can tell them.
 const FRAME_GROUP: &str = "- group \"Controls inside frames\"";
+
+/// The line the controls of the page's own document that no line holds are
+/// listed under: those a framework's listener alone made controls of.
+const PAGE_GROUP: &str = "- group \"Controls found by their click handlers\"";
 
 /// What agent-browser puts in place of a tree with nothing in it.
 const PLACEHOLDERS: &[&str] = &["(empty page)", "(no interactive elements)"];
@@ -179,10 +185,10 @@ fn merge(tree: &str, controls: &[Control]) -> (String, String) {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let listed = |header: &str, framed: bool| {
+    let listed = |header: &str, home: Home| {
         let lines: Vec<String> = left
             .iter()
-            .filter(|control| control.framed == framed)
+            .filter(|control| control.home == home)
             .map(|control| control.line(1))
             .collect();
         if lines.is_empty() {
@@ -191,9 +197,10 @@ fn merge(tree: &str, controls: &[Control]) -> (String, String) {
             std::iter::once(header.to_owned()).chain(lines).collect()
         }
     };
-    let group = listed(GROUP, false)
+    let group = listed(GROUP, Home::Component)
         .into_iter()
-        .chain(listed(FRAME_GROUP, true))
+        .chain(listed(PAGE_GROUP, Home::Page))
+        .chain(listed(FRAME_GROUP, Home::Frame))
         .collect::<Vec<_>>()
         .join("\n");
     (body, group)

@@ -68,14 +68,49 @@ the top document alone. Live, a hotel shop drew its whole payment step (Pay
 At Hotel, Pay Now, Book Now) as plain boxes in such a frame, and an agent
 had nothing to press.
 
+And in the page's own document, a framework may wire a plain box to a press
+with a listener of its own and draw no pointer over it, so agent-browser's
+look for pointers passes it by too. Live, the same shop's place suggestions
+were such boxes (Preact's): the tree showed their words as text, and an
+agent typed the place and waited on a list it could not press. A listener
+added by script cannot be read from the page, but each framework keeps a
+record of the handlers it wired on the element itself, and that can be:
+React's props (`__reactProps$…`, or `__reactEventHandlers$…` before React
+17), Preact's listeners (`l`), Vue's invokers (`_vei`, a property or, in newer Vue, a symbol of that name), and the handlers
+Svelte and Solid delegate from the root (`__click`, `$$click`), for a click
+or a mouse or pointer button going down or up. A touch's handler does not
+count: a press sends the mouse's events, never a touch's, so a control only
+a touch runs (a carousel's swipe) would be listed and never answer one.
+
 So `Browser::snapshot` follows agent-browser's snapshot with one look
 (`deep.js`) through the page's open shadow roots, and through the documents
 of its frames of its own origin, for what a person can press or type into
 that the tree has no ref for: a pointer of its own (not one
-inherited from a row around it), an `onclick`, a tab stop, an editable
-region. Only what is drawn and not hidden from people counts, only the
-outermost of nested ones (a field inside a pressable row stays a field), and
-at most 40, in the order the page draws them. Each is marked
+inherited from a row around it), an `onclick`, a framework's press handler,
+a tab stop, an editable region; and through the page's own document for
+what a framework's press handler alone makes a control of. Only what is
+drawn and not hidden from people counts, only the outermost of nested ones
+(a field inside a pressable row stays a field), and at most 40, in the
+order the page draws them; the controls of the page's own document take
+only the room a component's and a frame's controls leave, however each was
+found, so a page of many wired rows never pushes those out. Of those, one
+look considers no more than 80, leaving out boxes it will drop for the rows
+inside them, and looks inside them at no more than 6,000 elements in all,
+so a page of thousands of wired boxes costs little. A control its handler alone makes gives way to
+the controls inside it (a list wired as a whole holds its rows), and is
+passed over where it wraps a part of the page: a box over half the window,
+one showing more than 200 characters (frameworks wire whole panels to a
+press, to close a menu or stop a press going further), one around over 300
+elements, or one around controls the tree or agent-browser's look for
+pointers has already and shows, unless it shows words of its own beside them
+(three letters or digits) and they fill less than half of it. A date box
+wired around the dates a person presses is passed over; a recent search's
+row around the "×" that removes it stays a control, pressed beside the "×"
+as a card is beside its own button. A hidden control replaces nothing: what
+hides a whole part of the page, `display: none`, `hidden`, `inert` or
+`aria-hidden`, is passed over with all it holds, though never
+`visibility: hidden`, which a control inside may set back to visible. A listener added with
+`addEventListener` and no framework still cannot be seen. Each is marked
 `data-tc-deep="N"` and listed as ref `dN`, with the role `clickable`,
 `editable`, or `focusable`, named by its words: its rendered text, or for
 an editable region its label, never what was typed into it.
@@ -90,9 +125,11 @@ goes:
   as many times as the page does: its line becomes the control, as
   `- StaticText "LOG IN"` becomes `- clickable "LOG IN" [ref=d1]`;
 - otherwise after the tree, under `- group "Controls inside web components"`,
-  and a frame's control under `- group "Controls inside frames"` after it,
-  so a host that treats what is inside a frame apart can tell them. A cut to
-  `max_chars` never drops either group: the tree before them is cut shorter.
+  a control a framework's handler alone made in the page's own document
+  under `- group "Controls found by their click handlers"` after it, and a
+  frame's control under `- group "Controls inside frames"` last, so a host
+  that treats what is inside a frame apart can tell them. A cut to
+  `max_chars` never drops a group: the tree before them is cut shorter.
   A compact snapshot, which drops most text lines, puts most controls here.
 
 `Snapshot::refs` lists them after agent-browser's. A page with nothing to
@@ -115,7 +152,10 @@ point on it is chosen, through open shadow roots and the page's own frames
 (the frame's place in the page added to the point, inside its border and
 padding), where what a press reaches
 is the element or something inside it that is no control of its own: a card
-holding its own "Info" button is pressed beside the button. When nothing on
+holding its own "Info" button is pressed beside the button, and a row
+holding a box with a pointer of its own (a recent search's "×") beside the
+box, while a box that only inherits the element's pointer is part of it.
+When nothing on
 it can be reached, the action is `NotActionable`, naming what covers it, or
 the control it holds, by tag, id, and class. Then:
 

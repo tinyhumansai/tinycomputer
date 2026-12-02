@@ -4,7 +4,7 @@
 
 use tinycomputer_bus::browser::{ElementRef, Snapshot};
 
-use crate::deep::{Control, Kind, Spot, place};
+use crate::deep::{Control, Home, Kind, Spot, place};
 
 /// A control whose words the page shows `of` times, its own the `seen`th.
 fn nth(number: u64, text: &str, seen: usize, of: usize) -> Control {
@@ -13,7 +13,7 @@ fn nth(number: u64, text: &str, seen: usize, of: usize) -> Control {
         kind: Kind::Clickable,
         text: text.to_owned(),
         spot: Some(Spot { seen, of }),
-        framed: false,
+        home: Home::Component,
     }
 }
 
@@ -139,7 +139,7 @@ fn controls_no_line_shows_follow_the_tree_in_a_group() {
             kind: Kind::Editable,
             text: String::new(),
             spot: None,
-            framed: false,
+            home: Home::Component,
         },
     ];
     let mut shot = snapshot(tree);
@@ -253,7 +253,7 @@ fn a_frames_control_no_line_holds_goes_in_a_group_of_its_own() {
     // its group, the component's first, so a host can tell the frame's.
     let tree = "- Iframe [ref=e1]";
     let framed = Control {
-        framed: true,
+        home: Home::Frame,
         ..clickable(2, "Book Now")
     };
     let controls = [nth(1, "Mini", 0, 2), framed];
@@ -265,11 +265,49 @@ fn a_frames_control_no_line_holds_goes_in_a_group_of_its_own() {
     );
     // A frame's control alone: its group alone.
     let alone = [Control {
-        framed: true,
+        home: Home::Frame,
         ..clickable(3, "Pay At Hotel")
     }];
     assert_eq!(
         placed(tree, &alone),
         "- Iframe [ref=e1]\n- group \"Controls inside frames\"\n  - clickable \"Pay At Hotel\" [ref=d3]"
+    );
+}
+
+#[test]
+fn a_page_control_goes_on_its_line_or_in_the_pages_group_between_the_others() {
+    // A place suggestion a framework's listener alone made a control of
+    // takes the line showing its words, as any deep control does.
+    let row = Control {
+        home: Home::Page,
+        ..clickable(1, "Indore, Madhya Pradesh, India")
+    };
+    assert_eq!(
+        placed(
+            "- textbox \"Where to?\" [ref=e1]\n- StaticText \"Indore, Madhya Pradesh, India\"",
+            std::slice::from_ref(&row)
+        ),
+        "- textbox \"Where to?\" [ref=e1]\n- clickable \"Indore, Madhya Pradesh, India\" [ref=d1]"
+    );
+    // No line holds them: each in its group, the page's between the
+    // components' and the frames', so the frames' stays last.
+    let tree = "- Iframe [ref=e1]";
+    let controls = [
+        Control {
+            home: Home::Frame,
+            ..clickable(3, "Book Now")
+        },
+        Control {
+            home: Home::Page,
+            ..clickable(2, "Goa")
+        },
+        nth(1, "Mini", 0, 2),
+    ];
+    assert_eq!(
+        placed(tree, &controls),
+        "- Iframe [ref=e1]\n\
+         - group \"Controls inside web components\"\n  - clickable \"Mini\" [ref=d1]\n\
+         - group \"Controls found by their click handlers\"\n  - clickable \"Goa\" [ref=d2]\n\
+         - group \"Controls inside frames\"\n  - clickable \"Book Now\" [ref=d3]"
     );
 }
