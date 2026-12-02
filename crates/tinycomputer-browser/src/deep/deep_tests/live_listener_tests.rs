@@ -366,3 +366,43 @@ async fn live_wired_rows_never_crowd_out_a_components_controls() {
     );
     browser.close_session(&id).await.unwrap();
 }
+
+/// Forty cards, each a row a framework wired inside two boxes it wired too
+/// (React), none of them with a pointer. The boxes give way to the rows
+/// they hold, and take none of the room while they do, so every row is
+/// listed and no box is.
+#[cfg(feature = "agent-browser")]
+const NESTED: &str = r#"<!doctype html>
+<html><head><style>body { margin: 0; font: 12px sans-serif; } .card { padding: 1px; }</style></head>
+<body>
+<div id="cards"></div>
+<script>
+  for (let index = 1; index <= 40; index += 1) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `<div class="box"><div class="row">Row ${index}</div></div>`;
+    for (const wired of [card, card.firstChild, card.firstChild.firstChild]) {
+      wired.__reactProps$n4 = { onClick: () => {} };
+    }
+    document.getElementById('cards').append(card);
+  }
+</script>
+</body></html>"#;
+
+#[cfg(feature = "agent-browser")]
+#[tokio::test]
+async fn live_boxes_wired_around_wired_rows_take_none_of_the_room() {
+    let Some((browser, id)) = live_page(NESTED).await else {
+        return;
+    };
+    let shot = browser.snapshot(&id, compact()).await.unwrap();
+    let deep: Vec<&str> = shot
+        .refs
+        .iter()
+        .filter(|element| element.id.starts_with('d'))
+        .map(|element| element.name.as_str())
+        .collect();
+    let rows: Vec<String> = (1..=40).map(|index| format!("Row {index}")).collect();
+    assert_eq!(deep, rows, "{deep:?}");
+    browser.close_session(&id).await.unwrap();
+}

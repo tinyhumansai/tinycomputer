@@ -315,8 +315,11 @@
   const PREACT_PRESS = /^(click|mousedown|mouseup|pointerdown|pointerup)(true|false)?$/i;
   const VUE_PRESS = /^on(click|mousedown|mouseup|pointerdown|pointerup)(once|capture|passive)*$/i;
   // The most elements a control a listener alone made may hold: past them
-  // it wraps a part of the page (`wraps`).
+  // it wraps a part of the page (`wraps`). And the most elements looking
+  // inside the page's own candidates may walk in one look, all of them
+  // together.
   const HELD_MOST = 300;
+  const INSPECT_MOST = 20 * HELD_MOST;
   const DELEGATED = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']
     .flatMap((type) => [`__${type}`, `$$${type}`]);
   const handles = (store, names) => {
@@ -406,7 +409,14 @@
       return said;
     };
     const letters = (text) => (text.match(/[\p{L}\p{N}]/gu) || []).length;
-    const wraps = (element) => {
+    // The elements looking inside the page's own candidates may still walk
+    // in this look (`INSPECT_MOST`), whether each is kept or not: a page of
+    // thousands of boxes a framework wired around its controls, none of
+    // them kept, never has every one of them looked inside. Once it is
+    // spent, the page's own candidates are passed over; a component's and a
+    // frame's never spend it.
+    let inspecting = INSPECT_MOST;
+    const wraps = (element, spend) => {
       const view = element.ownerDocument.defaultView || window;
       const rect = element.getBoundingClientRect();
       const area = rect.width * rect.height;
@@ -419,6 +429,10 @@
       const inner = [...kids(element)];
       for (let counted = 0; inner.length; counted += 1) {
         if (counted >= HELD_MOST) return true;
+        if (spend) {
+          if (inspecting <= 0) return true;
+          inspecting -= 1;
+        }
         const at = inner.pop();
         const style = styleOf(at);
         if (veiled(at) || style.display === 'none') continue;
@@ -446,9 +460,12 @@
     const picks = [];
     const picked = new Set();
     // The picks a listener alone made controls of (`listens`), and those in
-    // the page's own document (all of them listeners').
+    // the page's own document (all of them listeners'), of which those a
+    // later pick inside made holders of: left out below, they take none of
+    // the room, so the rows inside nested boxes stay within reach.
     const heard = new Set();
     const paged = new Set();
+    const pagedHolders = new Set();
     // Every element still marked: a mark not handed out again comes off.
     const marked = [];
     const stack = [[document.documentElement, false]];
@@ -463,14 +480,16 @@
       // What a shadow root or a frame of the page's own holds, and in the
       // page's own document only what a framework's listener alone wires:
       // the tree, and agent-browser's look for pointers, reach the rest. Of
-      // the page's own, no more than twice what `most` can list: each past
-      // that would cost a look at what it holds (`wraps`) only to be left
-      // out below.
+      // the page's own, no more than twice what `most` can list, holders
+      // aside, and none once looking inside them is spent: each past that
+      // would cost a look at what it holds (`wraps`) only to be left out
+      // below.
       const framed = element.ownerDocument !== document;
       const own = shadowed(element) || framed;
       if (!inside) continue;
       if (!own && (element === document.documentElement || element === document.body
-        || paged.size >= 2 * most || !listens(element))) continue;
+        || paged.size - pagedHolders.size >= 2 * most || inspecting <= 0
+        || !listens(element))) continue;
       if (inTree(element)) continue;
       // A frame's own root and body are its page, never a control in it.
       if (framed && (element === element.ownerDocument.documentElement
@@ -494,11 +513,12 @@
         kept = !veiled(at) && !at.matches(PRESSED_WITH)
           && !(picked.has(at) && !heard.has(at) && (kind !== 'editable' || at.isContentEditable));
       }
-      if (!kept || (!seen && wraps(element))) continue;
+      if (!kept || (!seen && wraps(element, !own))) continue;
       picks.push({ element, kind });
       picked.add(element);
       if (!seen) heard.add(element);
       if (!own) paged.add(element);
+      for (let at = up(element); at; at = up(at)) if (paged.has(at)) pagedHolders.add(at);
     }
     // A control a listener alone made that holds another control is the
     // box around them (a list wired as a whole, a card around its rows):

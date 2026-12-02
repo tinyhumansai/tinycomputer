@@ -93,7 +93,10 @@ drawn and not hidden from people counts, only the outermost of nested ones
 (a field inside a pressable row stays a field), and at most 40, in the
 order the page draws them; the controls of the page's own document take
 only the room a component's and a frame's controls leave, however each was
-found, so a page of many wired rows never pushes those out. A control its handler alone makes gives way to
+found, so a page of many wired rows never pushes those out. Of those, one
+look considers no more than 80, leaving out boxes it will drop for the rows
+inside them, and looks inside them at no more than 6,000 elements in all,
+so a page of thousands of wired boxes costs little. A control its handler alone makes gives way to
 the controls inside it (a list wired as a whole holds its rows), and is
 passed over where it wraps a part of the page: a box over half the window,
 one showing more than 200 characters (frameworks wire whole panels to a

@@ -50,7 +50,9 @@
 //! most [`MOST`] are kept, in the order the page draws them (the controls
 //! of the page's own document only in the room a component's and a
 //! frame's controls leave, so a page of many wired rows never pushes those
-//! out), each marked
+//! out, and of those no more than twice [`MOST`], boxes left out for the
+//! rows inside them aside, within a budget of elements looked inside them),
+//! each marked
 //! with a `data-tc-deep` attribute holding its number. A closed shadow root,
 //! another site's frame, and a listener added with `addEventListener` and
 //! no framework cannot be read and are passed over.
