@@ -5,7 +5,7 @@
 //! Calls on one session are serialized; different sessions run independently.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -100,6 +100,8 @@ struct Session {
     deep: crate::deep::Minted,
     downloads: Vec<DownloadInfo>,
     dir: PathBuf,
+    /// Whether `dir` has been made.
+    staged: bool,
     action_context: ActionContext,
     refs: Vec<ElementRef>,
     closing: bool,
@@ -240,9 +242,17 @@ impl Session {
         }
     }
 
-    fn scratch_file(&self, stem: &str, sequence: u64, extension: &str) -> Result<String> {
-        std::fs::create_dir_all(&self.dir)
-            .map_err(|error| Error::failed(format!("cannot create scratch space: {error}")))?;
+    fn scratch_file(&mut self, stem: &str, sequence: u64, extension: &str) -> Result<String> {
+        if !self.staged {
+            if let Some(root) = self.dir.parent() {
+                std::fs::create_dir_all(root).map_err(|error| {
+                    Error::failed(format!("cannot create scratch space: {error}"))
+                })?;
+            }
+            private_dir(&self.dir)
+                .map_err(|error| Error::failed(format!("cannot create scratch space: {error}")))?;
+            self.staged = true;
+        }
         Ok(self
             .dir
             .join(format!("{stem}-{sequence}.{extension}"))
@@ -251,18 +261,24 @@ impl Session {
     }
 }
 
+/// Makes `path`, readable by its owner alone, failing when anything is
+/// already there.
+fn private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
 impl Browser {
     /// A browser whose sessions are opened by `launcher`.
     ///
     /// Screenshots and downloads are staged under the system temporary
-    /// directory, one private folder per session, and removed as they are
-    /// collected or the session closes.
+    /// directory, one private folder per session with an unguessable name,
+    /// and removed as they are collected or the session closes.
     #[must_use]
     pub fn new(launcher: Arc<dyn Launcher>) -> Self {
-        Self::with_scratch(
-            launcher,
-            std::env::temp_dir().join(format!("tinycomputer-browser-{}", std::process::id())),
-        )
+        Self::with_scratch(launcher, std::env::temp_dir())
     }
 
     /// Like [`Browser::new`], staging files under `scratch`.
@@ -346,6 +362,11 @@ impl Browser {
             Reservation(&self.opening)
         };
         let id = SessionId::new(format!("s-{}", self.next()));
+        let dir = self.scratch.join(format!(
+            "tinycomputer-browser-{}-{id}-{}",
+            std::process::id(),
+            crate::outputs::fresh_id()?
+        ));
         let mut action_context = action_context;
         action_context.session_id = Some(id.to_string());
         let mut session = Session {
@@ -364,7 +385,8 @@ impl Browser {
             sequence: 0,
             deep: crate::deep::Minted::default(),
             downloads: Vec::new(),
-            dir: self.scratch.join(id.as_str()),
+            dir,
+            staged: false,
             action_context,
             refs: Vec::new(),
             closing: false,
