@@ -218,9 +218,9 @@ async fn sessions_are_capped_and_unknown_ones_are_named() {
 }
 
 #[test]
-fn the_default_scratch_space_is_private_to_the_process() {
+fn the_default_scratch_space_is_the_system_temporary_directory() {
     let browser = Browser::new(Arc::new(Fake::new()));
-    assert!(format!("{browser:?}").contains(&std::process::id().to_string()));
+    assert!(format!("{browser:?}").contains(&format!("{:?}", std::env::temp_dir())));
 }
 
 /// An engine that yields before every reply, so concurrent launches
