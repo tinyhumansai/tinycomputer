@@ -214,15 +214,15 @@ impl OutputStore {
     }
 }
 
-/// A new unguessable output identity: 128 random bits, hex-encoded.
+/// A new unguessable name: 128 random bits, hex-encoded.
 ///
 /// # Errors
 ///
 /// [`Error::ModuleFailed`] when the platform's random source is unavailable.
-fn fresh_id() -> Result<String> {
+pub(crate) fn fresh_id() -> Result<String> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes)
-        .map_err(|error| Error::failed(format!("no randomness for an output id: {error}")))?;
+        .map_err(|error| Error::failed(format!("no randomness for a fresh name: {error}")))?;
     let mut id = String::with_capacity(32);
     for byte in bytes {
         let _ = write!(id, "{byte:02x}");

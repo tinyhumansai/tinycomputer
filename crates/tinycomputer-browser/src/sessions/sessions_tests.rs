@@ -24,6 +24,7 @@ mod identity_tests;
 mod lifecycle_tests;
 mod origins_tests;
 mod page_tests;
+mod staging_tests;
 
 fn scratch(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
